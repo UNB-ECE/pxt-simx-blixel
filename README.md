@@ -1,4 +1,30 @@
-# MakeCode Simulator Extension Sample Project
+# UNB Dev Board simulator extension
+
+Companion simulator panel (simx) for the UNB Dev Board's five **BLiXel** RGB
+LEDs and its motor driver. The code extension that reports state is
+`UNB-ECE/pxt-unbdev-board`; this repository only contains the panel.
+
+- Channel and approved-repo key: `unb-ece/pxt-unbdev-board`
+- Production URL: `<editor origin>/simx/unb-ece/pxt-unbdev-board/-/index.html`
+- Scope: commanded BLiXel colour/brightness and motor direction/speed.
+  Buttons, the 5x5 display, touch, speaker, servos, OLED, CAN, Click modules,
+  the ESP32 path and microphone are **not** simulated and are labelled as such.
+
+## Development
+
+```sh
+cd simx
+npm ci
+npm test        # protocol reducer unit tests (node:test)
+npm run dev     # http://localhost:5173
+npm run build   # static app in simx/dist
+```
+
+In the editor, run a local target with the simx dev URL configured and open the
+editor at `?simxdev`; the panel then loads from the Vite dev server. Production
+serves the built app from the editor's own origin, so no GitHub Pages or pxt
+backend is involved. `custom.ts` is a development harness; do not add it and
+the real extension to the same project.
 
 ## What is a simulator extension?
 

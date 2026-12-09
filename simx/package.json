@@ -1,11 +1,12 @@
 {
-  "name": "@your-org/my-extension",
+  "name": "@unb-ece/pxt-simx-blixel",
   "private": true,
-  "version": "0.0.0",
+  "version": "0.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --build && vite build",
+    "test": "node --test test/*.test.js",
     "clean": "tsc --build --clean && rimraf dist && rimraf node_modules/.vite && rimraf node_modules/.cache",
     "lint": "eslint .",
     "prettier": "prettier --write ./src"

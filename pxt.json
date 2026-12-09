@@ -1,10 +1,8 @@
 {
-    "name": "pxt-simx-sample",
-    "description": "",
+    "name": "pxt-simx-blixel",
+    "description": "Simulator panel for the UNB Dev Board BLiXel LEDs and motors",
     "dependencies": {
-        "core": "*",
-        "radio": "*",
-        "microphone": "*"
+        "core": "*"
     },
     "files": [
         "main.blocks",
@@ -23,5 +21,5 @@
         "microbit"
     ],
     "preferredEditor": "tsprj",
-    "version": "0.0.2"
+    "version": "0.1.0"
 }
