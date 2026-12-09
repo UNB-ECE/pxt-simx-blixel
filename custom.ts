@@ -64,7 +64,8 @@ namespace UNBdevSimxHarness {
             ',"right":' + motorStateJson(rightDirection, rightSpeed) + '}}')
     }
 
-    //% shim=TD_NOOP
+    // Not marked TD_NOOP: a shim function cannot be passed as a value to
+    // `onReceived`.
     function handleMessage(message: Buffer): void {
         if (message.toString().indexOf('"ready"') >= 0) sendState()
     }
