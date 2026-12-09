@@ -25,6 +25,8 @@ jobs:
                   node-version: ${{ matrix.node-version }}
             - run: npm ci
               working-directory: simx
+            - run: npm test
+              working-directory: simx
             - run: npm run build
               working-directory: simx
             - name: github pages
