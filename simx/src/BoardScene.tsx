@@ -1,6 +1,7 @@
 import { BoardArt } from "./BoardArt"
-import type { CSSProperties } from "react"
+import { useState, type CSSProperties } from "react"
 import { BLIXELS, MOTORS, UNSUPPORTED, VIEWBOX } from "./layout"
+import type { MicrobitButton } from "./useMicrobitMirror"
 import type { Point } from "./layout"
 import { pixelCss } from "./protocol.js"
 import type { MotorState, SimxState } from "./protocol.js"
@@ -8,6 +9,56 @@ import type { MotorState, SimxState } from "./protocol.js"
 interface Props {
     state: SimxState
     showGrid: boolean
+    matrix: boolean[]
+    onButton: (button: MicrobitButton, down: boolean) => void
+}
+
+function BoardButton({
+    button,
+    cx,
+    cy,
+    r,
+    onButton,
+}: {
+    button: MicrobitButton
+    cx: number
+    cy: number
+    r: number
+    onButton: (button: MicrobitButton, down: boolean) => void
+}) {
+    const [pressed, setPressed] = useState(false)
+    const set = (down: boolean) => {
+        setPressed(down)
+        onButton(button, down)
+    }
+
+    return (
+        <g
+            role="button"
+            tabIndex={0}
+            aria-label={`Press ${button} button`}
+            className="board-button-hit"
+            onPointerDown={event => {
+                event.preventDefault()
+                set(true)
+            }}
+            onPointerUp={() => set(false)}
+            onPointerLeave={() => set(false)}
+            onPointerCancel={() => set(false)}
+            onKeyDown={event => {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault()
+                    set(true)
+                }
+            }}
+            onKeyUp={event => {
+                if (event.key === "Enter" || event.key === " ") set(false)
+            }}
+        >
+            <circle cx={cx} cy={cy} r={r} fill="transparent" />
+            {pressed && <circle cx={cx} cy={cy} r={r} className="board-button-pressed" />}
+        </g>
+    )
 }
 
 function CalibrationGrid() {
@@ -86,8 +137,11 @@ function MotorIndicator({ label, position, motor, enabled }: MotorProps) {
     )
 }
 
-export function BoardScene({ state, showGrid }: Props) {
+export function BoardScene({ state, showGrid, matrix, onButton }: Props) {
     const { width, height } = VIEWBOX
+    const microbit = UNSUPPORTED.find(region => region.id === "microbit")!
+    const matrixX = microbit.x * width + 26
+    const matrixY = microbit.y * height + 34
 
     return (
         <svg
@@ -113,6 +167,22 @@ export function BoardScene({ state, showGrid }: Props) {
                     />
                 </g>
             ))}
+
+            {/* Mirrored micro:bit 5x5 display */}
+            {matrix.map((on, index) => (
+                <circle
+                    key={index}
+                    cx={matrixX + (index % 5) * 13}
+                    cy={matrixY + Math.floor(index / 5) * 13}
+                    r={5}
+                    className={on ? "microbit-led-on" : "microbit-led-off"}
+                />
+            ))}
+
+            {/* Mirrored micro:bit buttons */}
+            <BoardButton button="A" cx={729} cy={133} r={30} onButton={onButton} />
+            <BoardButton button="B" cx={801} cy={133} r={30} onButton={onButton} />
+            <BoardButton button="A+B" cx={765} cy={196} r={20} onButton={onButton} />
 
             {BLIXELS.map((position, index) => {
                 const pixel = state.blixel.pixels[index] || 0

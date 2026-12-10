@@ -299,6 +299,8 @@ export function BoardArt() {
                 <circle cx={801} cy={133} r={20} className="board-button-inner" />
                 <rect x={846} y={116} width={30} height={34} rx={5} className="board-button-pad" />
                 <rect x={852} y={122} width={18} height={22} rx={3} className="board-button-inner" />
+                <circle cx={765} cy={196} r={16} className="board-button-pad" />
+                <circle cx={765} cy={196} r={10} className="board-button-inner" />
             </g>
 
             {/* Right-side GPIO header (D4-D31 / 3V3 / GND) */}
