@@ -209,7 +209,7 @@
 }
 
 .blixel-glow {
-    filter: blur(7px);
+    filter: blur(8px);
     pointer-events: none;
 }
 

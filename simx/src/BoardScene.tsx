@@ -94,8 +94,11 @@ export function BoardScene({ state, showGrid }: Props) {
 
             {BLIXELS.map((position, index) => {
                 const pixel = state.blixel.pixels[index] || 0
+                const full = pixelCss(pixel, 255)
                 const fill = pixelCss(pixel, state.blixel.brightness)
-                const glow = pixel === 0 ? 0 : (state.blixel.brightness / 255) * 0.55
+                // A dim command still has to be visible on the dark board: the
+                // halo keeps a floor and the full-colour ring carries the hue.
+                const glow = pixel === 0 ? 0 : 0.35 + 0.65 * (state.blixel.brightness / 255)
                 return (
                     <g
                         key={index}
@@ -105,9 +108,16 @@ export function BoardScene({ state, showGrid }: Props) {
                         <title>
                             BLiXel {index + 1}: {fill}
                         </title>
-                        <circle r={24} className="blixel-glow" fill={fill} opacity={glow} />
-                        <circle r={13} className="blixel-base" />
-                        <circle r={10} fill={fill} className="blixel-light" />
+                        <circle r={30} className="blixel-glow" fill={full} opacity={glow * 0.6} />
+                        <circle r={15} className="blixel-base" />
+                        <circle
+                            r={12}
+                            fill={fill}
+                            stroke={pixel ? full : "transparent"}
+                            strokeWidth={2.5}
+                            strokeOpacity={0.95}
+                            className="blixel-light"
+                        />
                     </g>
                 )
             })}
