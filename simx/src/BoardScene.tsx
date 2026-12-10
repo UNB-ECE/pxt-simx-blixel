@@ -1,4 +1,5 @@
 import { BoardArt } from "./BoardArt"
+import type { CSSProperties } from "react"
 import { BLIXELS, MOTORS, UNSUPPORTED, VIEWBOX } from "./layout"
 import type { Point } from "./layout"
 import { pixelCss } from "./protocol.js"
@@ -33,12 +34,19 @@ interface MotorProps {
 function MotorIndicator({ label, position, motor, enabled }: MotorProps) {
     const x = position.x * VIEWBOX.width
     const y = position.y * VIEWBOX.height
-    const bar = Math.max(0, Math.min(100, motor.speed))
+    const speed = Math.max(0, Math.min(100, motor.speed))
+    const moving = enabled && motor.direction !== "brake" && speed > 0
+    const duration = moving ? Math.max(0.35, 2.4 - (speed / 100) * 2.05) : 1
+    const spokesStyle: CSSProperties = {
+        animationName: moving ? "wheel-spin" : "none",
+        animationDuration: `${duration}s`,
+        animationDirection: motor.direction === "backward" ? "reverse" : "normal",
+    }
     const direction = motor.direction === "forward"
-        ? <polygon points="-44,12 -44,-12 -22,0" className="motor-arrow-shape" />
+        ? <polygon points="35,-8 35,8 50,0" className="motor-direction" />
         : motor.direction === "backward"
-            ? <polygon points="-22,12 -22,-12 -44,0" className="motor-arrow-shape" />
-            : <rect x={-40} y={-7} width={14} height={14} rx={2} className="motor-stop-shape" />
+            ? <polygon points="50,-8 50,8 35,0" className="motor-direction" />
+            : <rect x={35} y={-6} width={12} height={12} rx={2} className="motor-brake" />
 
     return (
         <g
@@ -49,17 +57,31 @@ function MotorIndicator({ label, position, motor, enabled }: MotorProps) {
                 {label} motor: {enabled ? "enabled" : "disabled"},{" "}
                 {motor.direction} at {motor.speed}%
             </title>
-            <rect x={-52} y={-30} width={104} height={60} rx={9} className="motor-box" />
-            {direction}
-            <rect x={-40} y={22} width={80} height={5} rx={2.5} className="speed-track" />
-            <rect
-                x={-40}
-                y={22}
-                width={(80 * bar) / 100}
-                height={5}
-                rx={2.5}
-                className="speed-fill"
+            <circle r={31} className="motor-speed-track" />
+            <circle
+                r={31}
+                pathLength={100}
+                className="motor-speed-ring"
+                strokeDasharray={`${speed} 100`}
+                transform="rotate(-90)"
             />
+            <circle r={26} className="motor-tire" />
+            <circle r={20} className="motor-rim" />
+            <g className="motor-spokes" style={spokesStyle}>
+                {[0, 45, 90, 135].map(angle => (
+                    <line
+                        key={angle}
+                        x1={-17}
+                        y1={0}
+                        x2={17}
+                        y2={0}
+                        transform={`rotate(${angle})`}
+                        className="motor-spoke"
+                    />
+                ))}
+            </g>
+            <circle r={5} className="motor-hub" />
+            {direction}
         </g>
     )
 }
