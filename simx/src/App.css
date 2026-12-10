@@ -202,6 +202,35 @@
     letter-spacing: 0.08em;
 }
 
+.microbit-led-on {
+    fill: #ff4d5e;
+    filter: drop-shadow(0 0 4px rgba(255, 77, 94, 0.9));
+}
+
+.microbit-led-off {
+    fill: #2a1a12;
+}
+
+.board-button-hit {
+    cursor: pointer;
+    outline: none;
+}
+
+.board-button-hit > circle:first-child {
+    fill: transparent;
+    pointer-events: all;
+}
+
+.board-button-hit:focus-visible > circle:first-child {
+    stroke: #6fe3a8;
+    stroke-width: 2;
+}
+
+.board-button-pressed {
+    fill: rgba(111, 227, 168, 0.35);
+    pointer-events: none;
+}
+
 .board-badge-mark {
     fill: #3a2a45;
 }
