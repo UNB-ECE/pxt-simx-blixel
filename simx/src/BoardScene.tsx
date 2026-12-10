@@ -93,7 +93,7 @@ export function BoardScene({ state, showGrid }: Props) {
         <svg
             className="board-scene"
             viewBox={`0 0 ${width} ${height}`}
-            preserveAspectRatio="xMidYMid slice"
+            preserveAspectRatio="xMidYMid meet"
             role="img"
             aria-label="UNB Dev Board, showing the five BLiXel LEDs and the motors"
         >
