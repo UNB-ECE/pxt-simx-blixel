@@ -232,7 +232,7 @@ export function BoardArt() {
                 y={PCB.y + 10}
                 width={PCB.width - 20}
                 height={PCB.height - 20}
-                rx={PCB.radius - 8}
+                rx={Math.max(0, PCB.radius - 8)}
                 fill="url(#pcb-dots)"
                 opacity={0.5}
             />
