@@ -41,6 +41,6 @@ export const UNSUPPORTED: Region[] = [
     { id: "oled", label: "OLED", x: 0.62, y: 0.05, width: 0.12, height: 0.1 },
     { id: "clickB", label: "mikroBUS B", x: 0.31, y: 0.25, width: 0.12, height: 0.22 },
     { id: "clickA", label: "mikroBUS A", x: 0.33, y: 0.55, width: 0.14, height: 0.28 },
-    { id: "can", label: "CAN", x: 0.15, y: 0.68, width: 0.15, height: 0.12 },
+    { id: "can", label: "CAN", x: 0.19, y: 0.68, width: 0.14, height: 0.12 },
     { id: "servos", label: "Servos", x: 0.62, y: 0.62, width: 0.13, height: 0.12 },
 ]
