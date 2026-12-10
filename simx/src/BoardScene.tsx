@@ -33,10 +33,12 @@ interface MotorProps {
 function MotorIndicator({ label, position, motor, enabled }: MotorProps) {
     const x = position.x * VIEWBOX.width
     const y = position.y * VIEWBOX.height
-    const arrow = motor.direction === "forward"
-        ? "→"
-        : motor.direction === "backward" ? "←" : "■"
     const bar = Math.max(0, Math.min(100, motor.speed))
+    const direction = motor.direction === "forward"
+        ? <polygon points="-44,12 -44,-12 -22,0" className="motor-arrow-shape" />
+        : motor.direction === "backward"
+            ? <polygon points="-22,12 -22,-12 -44,0" className="motor-arrow-shape" />
+            : <rect x={-40} y={-7} width={14} height={14} rx={2} className="motor-stop-shape" />
 
     return (
         <g
@@ -48,11 +50,7 @@ function MotorIndicator({ label, position, motor, enabled }: MotorProps) {
                 {motor.direction} at {motor.speed}%
             </title>
             <rect x={-52} y={-30} width={104} height={60} rx={9} className="motor-box" />
-            <text x={-40} y={-8} className="motor-label">{label}</text>
-            <text x={-40} y={16} className="motor-arrow">{arrow}</text>
-            <text x={40} y={-8} textAnchor="end" className="motor-speed">
-                {motor.speed}%
-            </text>
+            {direction}
             <rect x={-40} y={22} width={80} height={5} rx={2.5} className="speed-track" />
             <rect
                 x={-40}
@@ -73,7 +71,7 @@ export function BoardScene({ state, showGrid }: Props) {
         <svg
             className="board-scene"
             viewBox={`0 0 ${width} ${height}`}
-            preserveAspectRatio="xMidYMid meet"
+            preserveAspectRatio="xMidYMid slice"
             role="img"
             aria-label="UNB Dev Board, showing the five BLiXel LEDs and the motors"
         >
@@ -91,13 +89,6 @@ export function BoardScene({ state, showGrid }: Props) {
                         height={region.height * height}
                         rx={8}
                     />
-                    <text
-                        x={(region.x + region.width / 2) * width}
-                        y={(region.y + region.height / 2) * height}
-                        textAnchor="middle"
-                    >
-                        {region.label}
-                    </text>
                 </g>
             ))}
 

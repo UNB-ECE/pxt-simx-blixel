@@ -1,14 +1,25 @@
 .panel {
     box-sizing: border-box;
     display: flex;
-    flex-direction: column;
     width: 100%;
     height: 100%;
-    padding: 10px 14px 8px;
-    gap: 8px;
+    padding: 0;
+    margin: 0;
     color: #f4ecfa;
-    background: #271336;
+    background: #0d0f13;
     overflow: hidden;
+}
+
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    white-space: nowrap;
+    border: 0;
 }
 
 .panel-error {
@@ -57,9 +68,9 @@
     position: relative;
     flex: 1;
     min-height: 0;
-    border-radius: 12px;
+    border-radius: 0;
     overflow: hidden;
-    background: #180b22;
+    background: #0d0f13;
 }
 
 .board-scene {
@@ -216,21 +227,9 @@
     opacity: 0.45;
 }
 
-.motor-label {
-    fill: #f4ecfa;
-    font-size: 13px;
-    font-weight: 700;
-}
-
-.motor-arrow {
+.motor-arrow-shape,
+.motor-stop-shape {
     fill: #ffffff;
-    font-size: 20px;
-    font-weight: 700;
-}
-
-.motor-speed {
-    fill: #d9c5e8;
-    font-size: 12px;
 }
 
 .speed-track {
