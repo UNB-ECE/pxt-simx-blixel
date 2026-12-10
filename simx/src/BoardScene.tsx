@@ -1,4 +1,4 @@
-import boardArt from "./assets/unbdev-board.png"
+import { BoardArt } from "./BoardArt"
 import { BLIXELS, MOTORS, UNSUPPORTED, VIEWBOX } from "./layout"
 import type { Point } from "./layout"
 import { pixelCss } from "./protocol.js"
@@ -77,7 +77,7 @@ export function BoardScene({ state, showGrid }: Props) {
             role="img"
             aria-label="UNB Dev Board, showing the five BLiXel LEDs and the motors"
         >
-            <image href={boardArt} x={0} y={0} width={width} height={height} />
+            <BoardArt />
 
             {showGrid && <CalibrationGrid />}
 
