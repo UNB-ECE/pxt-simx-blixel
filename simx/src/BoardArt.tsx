@@ -8,7 +8,7 @@ import { MOTORS, UNSUPPORTED, VIEWBOX } from "./layout"
 const W = VIEWBOX.width
 const H = VIEWBOX.height
 
-const PCB = { x: 24, y: 18, width: 952, height: 528, radius: 34 }
+const PCB = { x: 0, y: 0, width: 1000, height: 564, radius: 0 }
 
 function region(id: string) {
     const found = UNSUPPORTED.find(r => r.id === id)
@@ -238,10 +238,10 @@ export function BoardArt() {
             />
 
             {/* Mounting holes */}
-            <Screw x={PCB.x + 34} y={PCB.y + 34} r={8} />
-            <Screw x={PCB.x + PCB.width - 34} y={PCB.y + 34} r={8} />
-            <Screw x={PCB.x + 34} y={PCB.y + PCB.height - 34} r={8} />
-            <Screw x={PCB.x + PCB.width - 34} y={PCB.y + PCB.height - 34} r={8} />
+            <Screw x={28} y={28} r={8} />
+            <Screw x={PCB.width - 28} y={28} r={8} />
+            <Screw x={28} y={PCB.height - 28} r={8} />
+            <Screw x={PCB.width - 28} y={PCB.height - 28} r={8} />
 
             {/* Main modules */}
             <ChipBlock id="esp32" pins={{ x: region("esp32").x + 24, y: region("esp32").y + region("esp32").height - 18, count: 6, dx: 26 }} />
@@ -283,51 +283,11 @@ export function BoardArt() {
                 <rect x={700} y={104} width={58} height={58} rx={10} className="board-button-pad" />
                 <rect x={772} y={104} width={58} height={58} rx={10} className="board-button-pad" />
                 <rect x={846} y={116} width={30} height={34} rx={5} className="board-button-pad" />
-                <text x={729} y={182} className="board-label" textAnchor="middle">A</text>
-                <text x={801} y={182} className="board-label" textAnchor="middle">B</text>
-                <text x={861} y={166} className="board-label board-label-small" textAnchor="middle">RST</text>
             </g>
 
             {/* Motor terminals */}
             <TerminalBlock x={MOTORS.left.x * W} y={MOTORS.left.y * H} />
             <TerminalBlock x={MOTORS.right.x * W} y={MOTORS.right.y * H} />
-            <text
-                x={MOTORS.left.x * W}
-                y={MOTORS.left.y * H - 38}
-                textAnchor="middle"
-                className="board-label board-label-small"
-            >
-                Motor 1 / Left
-            </text>
-            <text
-                x={MOTORS.right.x * W}
-                y={MOTORS.right.y * H + 38}
-                textAnchor="middle"
-                className="board-label board-label-small"
-            >
-                Motor 2 / Right
-            </text>
-
-            {/* BLiXel row identity (the live LEDs are drawn by the overlay) */}
-            <text
-                x={0.25 * W}
-                y={0.52 * H}
-                textAnchor="middle"
-                className="board-label board-label-small"
-            >
-                BLiXel
-            </text>
-
-            {/* Board identity */}
-            <g>
-                <rect x={742} y={30} width={206} height={62} rx={10} className="board-badge" />
-                <text x={845} y={56} textAnchor="middle" className="board-badge-title">
-                    UNB Dev Board
-                </text>
-                <text x={845} y={76} textAnchor="middle" className="board-badge-subtitle">
-                    Powered by BLiX
-                </text>
-            </g>
         </g>
     )
 }
