@@ -202,6 +202,60 @@
     letter-spacing: 0.08em;
 }
 
+.board-badge-mark {
+    fill: #3a2a45;
+}
+
+.board-badge-mark-sub {
+    fill: #8b7d95;
+}
+
+.board-antenna {
+    fill: none;
+    stroke: #8d94a3;
+    stroke-width: 2;
+}
+
+.board-screen {
+    fill: #0f1a24;
+    stroke: #2f4a5a;
+    stroke-width: 1.5;
+}
+
+.board-usb {
+    fill: #2a2e38;
+    stroke: #4a5160;
+    stroke-width: 1.2;
+}
+
+.board-usb-port {
+    fill: #0c0e12;
+}
+
+.board-led-strip {
+    fill: #1a1d24;
+    stroke: #2c313b;
+    stroke-width: 1.2;
+}
+
+.board-button-inner {
+    fill: #3a3f4a;
+    stroke: #5a6170;
+    stroke-width: 1;
+}
+
+.board-bottom-base {
+    fill: #1c1f27;
+    stroke: #3a4150;
+    stroke-width: 1.5;
+}
+
+.board-bottom-pad {
+    fill: #c9a227;
+    stroke: #7a6114;
+    stroke-width: 1;
+}
+
 .blixel-base {
     fill: #17121b;
     stroke: #6c5a78;

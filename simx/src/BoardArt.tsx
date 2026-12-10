@@ -245,8 +245,15 @@ export function BoardArt() {
 
             {/* Main modules */}
             <ChipBlock id="esp32" pins={{ x: region("esp32").x + 24, y: region("esp32").y + region("esp32").height - 18, count: 6, dx: 26 }} />
+            <path
+                d="M150 88 h20 v-14 h20 v14 h20 v-14 h20 v14 h20"
+                className="board-antenna"
+            />
             <MicrobitBlock />
             <ChipBlock id="oled" />
+            <rect x={628} y={34} width={104} height={44} rx={4} className="board-screen" />
+            <rect x={560} y={22} width={64} height={24} rx={4} className="board-usb" />
+            <rect x={566} y={28} width={52} height={12} rx={3} className="board-usb-port" />
             <ClickSocket id="clickB" />
             <ClickSocket id="clickA" />
             <TerminalBlock
@@ -263,7 +270,7 @@ export function BoardArt() {
             <rect x={powerX + 78} y={powerY + 6} width={34} height={42} rx={6} className="board-switch" />
             <rect x={powerX + 85} y={powerY + 12} width={20} height={16} rx={4} className="board-switch-lever" />
 
-            {/* Speaker grille */}
+            {/* Speaker grilles: DSP speaker and the smaller micro:bit speaker */}
             <circle cx={speakerX} cy={speakerY} r={42} className="board-speaker" />
             {Array.from({ length: 24 }, (_, i) => {
                 const angle = (i / 24) * Math.PI * 2
@@ -277,17 +284,57 @@ export function BoardArt() {
                     />
                 )
             })}
+            <circle cx={610} cy={244} r={26} className="board-speaker" />
+            <circle cx={610} cy={244} r={16} className="board-speaker-hole" />
+            <circle cx={610} cy={244} r={7} className="board-speaker" />
+
+            {/* RGB LED strip base (the five live LEDs are drawn by the overlay) */}
+            <rect x={248} y={244} width={184} height={42} rx={8} className="board-led-strip" />
 
             {/* User buttons and reset */}
             <g>
-                <rect x={700} y={104} width={58} height={58} rx={10} className="board-button-pad" />
-                <rect x={772} y={104} width={58} height={58} rx={10} className="board-button-pad" />
+                <circle cx={729} cy={133} r={28} className="board-button-pad" />
+                <circle cx={729} cy={133} r={20} className="board-button-inner" />
+                <circle cx={801} cy={133} r={28} className="board-button-pad" />
+                <circle cx={801} cy={133} r={20} className="board-button-inner" />
                 <rect x={846} y={116} width={30} height={34} rx={5} className="board-button-pad" />
+                <rect x={852} y={122} width={18} height={22} rx={3} className="board-button-inner" />
             </g>
+
+            {/* Right-side GPIO header (D4-D31 / 3V3 / GND) */}
+            <rect x={878} y={176} width={90} height={252} rx={5} className="board-header" />
+            {Array.from({ length: 12 }, (_, row) => (
+                <g key={row}>
+                    <circle cx={900} cy={192 + row * 20} r={3.2} className="board-pin" />
+                    <circle cx={946} cy={192 + row * 20} r={3.2} className="board-pin" />
+                </g>
+            ))}
+
+            {/* Bottom edge pads: GND, P0, P1, P2, P8, 3V3 */}
+            <rect x={604} y={486} width={332} height={84} rx={12} className="board-bottom-base" />
+            {[618, 672, 726, 780, 834, 888].map(x => (
+                <rect
+                    key={x}
+                    x={x}
+                    y={494}
+                    width={36}
+                    height={68}
+                    rx={18}
+                    className="board-bottom-pad"
+                />
+            ))}
 
             {/* Motor terminals */}
             <TerminalBlock x={MOTORS.left.x * W} y={MOTORS.left.y * H} />
             <TerminalBlock x={MOTORS.right.x * W} y={MOTORS.right.y * H} />
+
+            {/* Board identity plate (abstract marks; the panel carries no text) */}
+            <g>
+                <rect x={742} y={30} width={206} height={62} rx={10} className="board-badge" />
+                <rect x={758} y={46} width={64} height={9} rx={4} className="board-badge-mark" />
+                <rect x={758} y={61} width={112} height={5} rx={2.5} className="board-badge-mark-sub" />
+                <circle cx={916} cy={61} r={11} className="board-badge-mark" />
+            </g>
         </g>
     )
 }
