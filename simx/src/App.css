@@ -6,7 +6,8 @@
     padding: 0;
     margin: 0;
     color: #f4ecfa;
-    background: #0d0f13;
+    /* Match the V4 artwork's pale backdrop so any letterboxing blends in. */
+    background: #b3b9c1;
     overflow: hidden;
 }
 
@@ -28,6 +29,8 @@
     text-align: center;
     padding: 24px;
     font-size: 1rem;
+    /* The panel backdrop is light now, so error text needs dark ink. */
+    color: #1b1e26;
 }
 
 .panel-header {
@@ -70,7 +73,7 @@
     min-height: 0;
     border-radius: 0;
     overflow: hidden;
-    background: #0d0f13;
+    background: #b3b9c1;
 }
 
 .board-scene {
@@ -208,7 +211,8 @@
 }
 
 .microbit-led-off {
-    fill: #2a1a12;
+    /* Leave the artwork's unlit matrix pixels visible. */
+    fill: transparent;
 }
 
 .board-button-hit {
@@ -306,7 +310,8 @@
 
 .motor-speed-track {
     fill: none;
-    stroke: rgba(255, 255, 255, 0.14);
+    /* Dark enough to read against the pale artwork and the green terminals. */
+    stroke: rgba(15, 30, 30, 0.35);
     stroke-width: 4;
 }
 
@@ -367,8 +372,9 @@
 }
 
 .unsupported rect {
-    fill: rgba(255, 255, 255, 0.04);
-    stroke: rgba(255, 255, 255, 0.4);
+    /* Cyan reads on both the pale backdrop and the dark components. */
+    fill: rgba(0, 150, 190, 0.07);
+    stroke: rgba(0, 130, 170, 0.75);
     stroke-width: 1.5;
     stroke-dasharray: 7 5;
 }
@@ -380,7 +386,7 @@
 }
 
 .calibration-grid line {
-    stroke: rgba(255, 255, 255, 0.28);
+    stroke: rgba(0, 120, 160, 0.5);
     stroke-width: 1;
     stroke-dasharray: 4 6;
 }

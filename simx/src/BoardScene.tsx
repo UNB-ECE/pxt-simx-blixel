@@ -1,11 +1,12 @@
 import { BoardArt } from "./BoardArt"
 import { useState, type CSSProperties } from "react"
-import { BLIXELS, MOTORS, UNSUPPORTED, VIEWBOX } from "./layout"
+import { BLIXELS, BUTTONS, MATRIX, MOTORS, UNSUPPORTED, VIEWBOX } from "./layout"
 import type { MicrobitButton } from "./useMicrobitMirror"
 import type { Point } from "./layout"
 import { pixelCss } from "./protocol.js"
 import type { MotorState, SimxState } from "./protocol.js"
 
+/** Inputs supplied by the app shell and the simx protocol hook. */
 interface Props {
     state: SimxState
     showGrid: boolean
@@ -13,6 +14,13 @@ interface Props {
     onButton: (button: MicrobitButton, down: boolean) => void
 }
 
+/**
+ * A transparent, keyboard-accessible touch target over one micro:bit button.
+ *
+ * The overlay forwards presses to the main micro:bit simulator through
+ * `onButton`; the pressed ring is the only visible feedback the panel adds,
+ * because the button artwork itself is part of the board image.
+ */
 function BoardButton({
     button,
     cx,
@@ -61,6 +69,10 @@ function BoardButton({
     )
 }
 
+/**
+ * Draws the optional ten-by-ten calibration grid used while aligning the
+ * overlays with a new artwork revision (`?grid` in the panel URL).
+ */
 function CalibrationGrid() {
     const { width, height } = VIEWBOX
     const lines = []
@@ -75,6 +87,7 @@ function CalibrationGrid() {
     return <g className="calibration-grid">{lines}</g>
 }
 
+/** Inputs for one motor-channel indicator. */
 interface MotorProps {
     label: string
     position: Point
@@ -82,6 +95,11 @@ interface MotorProps {
     enabled: boolean
 }
 
+/**
+ * Draws the commanded state of one motor channel as a wheel: the ring shows
+ * speed, the spokes spin with direction, and the marker reports forward,
+ * backward or brake. It is an indicator, not a physical simulation.
+ */
 function MotorIndicator({ label, position, motor, enabled }: MotorProps) {
     const x = position.x * VIEWBOX.width
     const y = position.y * VIEWBOX.height
@@ -137,11 +155,16 @@ function MotorIndicator({ label, position, motor, enabled }: MotorProps) {
     )
 }
 
+/**
+ * Renders the board artwork and every live overlay: the mirrored micro:bit
+ * display and buttons, the five BLiXel LEDs, both motor indicators, and the
+ * dashed regions for hardware the panel does not simulate.
+ *
+ * Positions come from `layout.ts`, which is calibrated against the V4 front
+ * artwork's own coordinate layer.
+ */
 export function BoardScene({ state, showGrid, matrix, onButton }: Props) {
     const { width, height } = VIEWBOX
-    const microbit = UNSUPPORTED.find(region => region.id === "microbit")!
-    const matrixX = microbit.x * width + 26
-    const matrixY = microbit.y * height + 34
 
     return (
         <svg
@@ -168,21 +191,48 @@ export function BoardScene({ state, showGrid, matrix, onButton }: Props) {
                 </g>
             ))}
 
-            {/* Mirrored micro:bit 5x5 display */}
-            {matrix.map((on, index) => (
-                <circle
-                    key={index}
-                    cx={matrixX + (index % 5) * 13}
-                    cy={matrixY + Math.floor(index / 5) * 13}
-                    r={5}
-                    className={on ? "microbit-led-on" : "microbit-led-off"}
-                />
-            ))}
+            {/* Mirrored micro:bit 5x5 display. The rectangles use the same
+                pixel grid as the artwork, so lit pixels sit exactly on the
+                drawn matrix instead of floating over it. */}
+            {matrix.map((on, index) => {
+                const column = index % 5
+                const row = Math.floor(index / 5)
+                return (
+                    <rect
+                        key={index}
+                        x={(MATRIX.x + column * MATRIX.dx) * width}
+                        y={(MATRIX.y + row * MATRIX.dy) * height}
+                        width={MATRIX.width * width}
+                        height={MATRIX.height * height}
+                        rx={1.5}
+                        className={on ? "microbit-led-on" : "microbit-led-off"}
+                    />
+                )
+            })}
 
-            {/* Mirrored micro:bit buttons */}
-            <BoardButton button="A" cx={729} cy={133} r={30} onButton={onButton} />
-            <BoardButton button="B" cx={801} cy={133} r={30} onButton={onButton} />
-            <BoardButton button="A+B" cx={765} cy={196} r={20} onButton={onButton} />
+            {/* Mirrored micro:bit buttons. The artwork carries the physical
+                button faces; these targets only forward presses. */}
+            <BoardButton
+                button="A"
+                cx={BUTTONS.A.x * width}
+                cy={BUTTONS.A.y * height}
+                r={BUTTONS.A.r * width}
+                onButton={onButton}
+            />
+            <BoardButton
+                button="B"
+                cx={BUTTONS.B.x * width}
+                cy={BUTTONS.B.y * height}
+                r={BUTTONS.B.r * width}
+                onButton={onButton}
+            />
+            <BoardButton
+                button="A+B"
+                cx={BUTTONS.AB.x * width}
+                cy={BUTTONS.AB.y * height}
+                r={BUTTONS.AB.r * width}
+                onButton={onButton}
+            />
 
             {BLIXELS.map((position, index) => {
                 const pixel = state.blixel.pixels[index] || 0
