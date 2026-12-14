@@ -289,12 +289,6 @@
     stroke-width: 1;
 }
 
-.blixel-base {
-    fill: #17121b;
-    stroke: #6c5a78;
-    stroke-width: 1.5;
-}
-
 .blixel-glow {
     filter: blur(8px);
     pointer-events: none;

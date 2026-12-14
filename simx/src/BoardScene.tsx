@@ -238,9 +238,11 @@ export function BoardScene({ state, showGrid, matrix, onButton }: Props) {
                 const pixel = state.blixel.pixels[index] || 0
                 const full = pixelCss(pixel, 255)
                 const fill = pixelCss(pixel, state.blixel.brightness)
-                // A dim command still has to be visible on the dark board: the
-                // halo keeps a floor and the full-colour ring carries the hue.
-                const glow = pixel === 0 ? 0 : 0.35 + 0.65 * (state.blixel.brightness / 255)
+                // The lens is filled with the designated colour at full
+                // saturation; brightness dims the halo instead of turning the
+                // package centre dark at low settings such as 20%.
+                const lit = pixel !== 0 && state.blixel.brightness > 0
+                const glow = lit ? 0.35 + 0.65 * (state.blixel.brightness / 255) : 0
                 return (
                     <g
                         key={index}
@@ -250,12 +252,12 @@ export function BoardScene({ state, showGrid, matrix, onButton }: Props) {
                         <title>
                             BLiXel {index + 1}: {fill}
                         </title>
-                        {pixel !== 0 && (
+                        {lit && (
                             <>
                                 <circle r={30} className="blixel-glow" fill={full} opacity={glow * 0.6} />
                                 <circle
                                     r={12}
-                                    fill={fill}
+                                    fill={full}
                                     stroke={full}
                                     strokeWidth={2.5}
                                     strokeOpacity={0.95}
