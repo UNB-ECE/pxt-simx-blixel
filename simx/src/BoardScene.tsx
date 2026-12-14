@@ -250,16 +250,19 @@ export function BoardScene({ state, showGrid, matrix, onButton }: Props) {
                         <title>
                             BLiXel {index + 1}: {fill}
                         </title>
-                        <circle r={30} className="blixel-glow" fill={full} opacity={glow * 0.6} />
-                        <circle r={15} className="blixel-base" />
-                        <circle
-                            r={12}
-                            fill={fill}
-                            stroke={pixel ? full : "transparent"}
-                            strokeWidth={2.5}
-                            strokeOpacity={0.95}
-                            className="blixel-light"
-                        />
+                        {pixel !== 0 && (
+                            <>
+                                <circle r={30} className="blixel-glow" fill={full} opacity={glow * 0.6} />
+                                <circle
+                                    r={12}
+                                    fill={fill}
+                                    stroke={full}
+                                    strokeWidth={2.5}
+                                    strokeOpacity={0.95}
+                                    className="blixel-light"
+                                />
+                            </>
+                        )}
                     </g>
                 )
             })}
