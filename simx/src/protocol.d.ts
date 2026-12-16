@@ -56,3 +56,9 @@ export function applyDriverEvent(
     event: { type: string; [key: string]: unknown },
 ): SimxState
 export function pixelCss(pixel: number, brightness: number): string
+export function ledIntensityFromOpacity(opacity: number): number
+export function matrixChanged(
+    previous: number[],
+    next: number[],
+    tolerance?: number,
+): boolean

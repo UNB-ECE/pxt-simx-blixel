@@ -1,4 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from "react"
+import { notifyHost } from "./simxHost"
 
 interface Props {
     children: ReactNode
@@ -17,6 +18,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
     componentDidCatch(error: Error, info: ErrorInfo) {
         console.error("UNB Dev Board simulator panel failed", error, info)
+        notifyHost("simx-unavailable")
     }
 
     render() {

@@ -1,6 +1,6 @@
 import { BoardArt } from "./BoardArt"
-import { useState, type CSSProperties } from "react"
-import { BLIXELS, BUTTONS, MATRIX, MOTORS, UNSUPPORTED, VIEWBOX } from "./layout"
+import { useState } from "react"
+import { BLIXELS, BUTTONS, CONTROLS, MATRIX, MOTORS, UNSUPPORTED, VIEWBOX } from "./layout"
 import type { MicrobitButton } from "./useMicrobitMirror"
 import type { Point } from "./layout"
 import { pixelCss } from "./protocol.js"
@@ -10,8 +10,11 @@ import type { MotorState, SimxState } from "./protocol.js"
 interface Props {
     state: SimxState
     showGrid: boolean
-    matrix: boolean[]
+    matrix: number[]
     onButton: (button: MicrobitButton, down: boolean) => void
+    onShake: () => void
+    shakeAvailable: boolean
+    abAvailable: boolean
 }
 
 /**
@@ -70,6 +73,163 @@ function BoardButton({
 }
 
 /**
+ * Visible A+B control that mirrors the native micro:bit combined button.
+ * Pressing sends down; releasing sends up, so the native button pair produces
+ * one combined event rather than independent A and B clicks.
+ */
+function ABControl({
+    cx,
+    cy,
+    width,
+    height,
+    available,
+    onButton,
+}: {
+    cx: number
+    cy: number
+    width: number
+    height: number
+    available: boolean
+    onButton: (button: MicrobitButton, down: boolean) => void
+}) {
+    const [pressed, setPressed] = useState(false)
+    const press = (down: boolean) => {
+        setPressed(down)
+        if (available) onButton("A+B", down)
+    }
+    return (
+        <g
+            role="button"
+            tabIndex={available ? 0 : -1}
+            aria-label="Press A+B button"
+            aria-disabled={!available}
+            className={`scene-control scene-control-ab${available ? "" : " scene-control-unavailable"}`}
+            onPointerDown={event => {
+                event.preventDefault()
+                press(true)
+            }}
+            onPointerUp={() => press(false)}
+            onPointerLeave={() => pressed && press(false)}
+            onPointerCancel={() => pressed && press(false)}
+            onKeyDown={event => {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault()
+                    if (!pressed) press(true)
+                }
+            }}
+            onKeyUp={event => {
+                if (event.key === "Enter" || event.key === " ") press(false)
+            }}
+        >
+            <title>A+B button</title>
+            <rect
+                x={cx - width / 2}
+                y={cy - height / 2}
+                width={width}
+                height={height}
+                rx={height / 2}
+                className="scene-control-surface"
+            />
+            <text
+                x={cx}
+                y={cy}
+                textAnchor="middle"
+                dominantBaseline="central"
+                className="scene-control-label"
+                aria-hidden="true"
+            >
+                A+B
+            </text>
+            {pressed && available && (
+                <rect
+                    x={cx - width / 2}
+                    y={cy - height / 2}
+                    width={width}
+                    height={height}
+                    rx={height / 2}
+                    className="scene-control-pressed"
+                />
+            )}
+        </g>
+    )
+}
+
+/**
+ * Native-style SHAKE gesture control: a circular motion token rather than a
+ * conventional push button, activating the native shake gesture on release.
+ */
+function ShakeControl({
+    cx,
+    cy,
+    r,
+    available,
+    onShake,
+}: {
+    cx: number
+    cy: number
+    r: number
+    available: boolean
+    onShake: () => void
+}) {
+    const [pressed, setPressed] = useState(false)
+    const release = () => {
+        if (!pressed) return
+        setPressed(false)
+        if (available) onShake()
+    }
+    const down = () => setPressed(true)
+    return (
+        <g
+            role="button"
+            tabIndex={available ? 0 : -1}
+            aria-label="Shake"
+            aria-disabled={!available}
+            className={`scene-control scene-control-shake${pressed ? " is-pressed" : ""}${available ? "" : " scene-control-unavailable"}`}
+            onPointerDown={event => {
+                event.preventDefault()
+                down()
+            }}
+            onPointerUp={release}
+            onPointerLeave={() => setPressed(false)}
+            onPointerCancel={() => setPressed(false)}
+            onKeyDown={event => {
+                if (event.key === "Enter" || event.key === " ") {
+                    event.preventDefault()
+                    down()
+                }
+            }}
+            onKeyUp={event => {
+                if (event.key === "Enter" || event.key === " ") release()
+            }}
+        >
+            <title>Shake</title>
+            <circle cx={cx} cy={cy} r={r} className="scene-control-surface" />
+            <path
+                d={`M ${cx - r * 0.48} ${cy - r * 0.1} q ${r * 0.16} ${-r * 0.38} ${r * 0.32} 0 q ${r * 0.16} ${r * 0.38} ${r * 0.32} 0 q ${r * 0.16} ${-r * 0.38} ${r * 0.32} 0`}
+                className="scene-control-icon"
+            />
+            <path
+                d={`M ${cx - r * 0.62} ${cy - r * 0.42} q ${r * 0.2} ${-r * 0.22} ${r * 0.4} 0`}
+                className="scene-control-wave"
+            />
+            <path
+                d={`M ${cx + r * 0.22} ${cy + r * 0.42} q ${r * 0.2} ${r * 0.22} ${r * 0.4} 0`}
+                className="scene-control-wave"
+            />
+            <text
+                x={cx}
+                y={cy + r + 19}
+                textAnchor="middle"
+                className="scene-control-label"
+                aria-hidden="true"
+            >
+                SHAKE
+            </text>
+        </g>
+    )
+}
+
+/**
  * Draws the optional ten-by-ten calibration grid used while aligning the
  * overlays with a new artwork revision (`?grid` in the panel URL).
  */
@@ -81,7 +241,7 @@ function CalibrationGrid() {
         const y = (height * i) / 10
         lines.push(
             <line key={`v${i}`} x1={x} y1={0} x2={x} y2={height} />,
-            <line key={`h${i}`} x1={0} y1={y} x2={width} y2={y} />,
+            <line key={`h${i}`} x1={0} y1={y} x2={width} y2={height} />,
         )
     }
     return <g className="calibration-grid">{lines}</g>
@@ -106,7 +266,7 @@ function MotorIndicator({ label, position, motor, enabled }: MotorProps) {
     const speed = Math.max(0, Math.min(100, motor.speed))
     const moving = enabled && motor.direction !== "brake" && speed > 0
     const duration = moving ? Math.max(0.35, 2.4 - (speed / 100) * 2.05) : 1
-    const spokesStyle: CSSProperties = {
+    const spokesStyle = {
         animationName: moving ? "wheel-spin" : "none",
         animationDuration: `${duration}s`,
         animationDirection: motor.direction === "backward" ? "reverse" : "normal",
@@ -157,14 +317,25 @@ function MotorIndicator({ label, position, motor, enabled }: MotorProps) {
 
 /**
  * Renders the board artwork and every live overlay: the mirrored micro:bit
- * display and buttons, the five BLiXel LEDs, both motor indicators, and the
- * dashed regions for hardware the panel does not simulate.
+ * display and buttons, the five BLiXel LEDs, both motor indicators, the
+ * native-style SHAKE and A+B controls, and the dashed regions for hardware
+ * the panel does not simulate.
  *
  * Positions come from `layout.ts`, which is calibrated against the V4 front
  * artwork's own coordinate layer.
  */
-export function BoardScene({ state, showGrid, matrix, onButton }: Props) {
+export function BoardScene({
+    state,
+    showGrid,
+    matrix,
+    onButton,
+    onShake,
+    shakeAvailable,
+    abAvailable,
+}: Props) {
     const { width, height } = VIEWBOX
+    const ledWidth = MATRIX.width * width
+    const ledHeight = MATRIX.height * height
 
     return (
         <svg
@@ -174,6 +345,14 @@ export function BoardScene({ state, showGrid, matrix, onButton }: Props) {
             role="img"
             aria-label="UNB Dev Board, showing the five BLiXel LEDs and the motors"
         >
+            <defs>
+                <radialGradient id="microbit-led-halo" cx="50%" cy="50%" r="50%">
+                    <stop offset="0%" stopColor="#ff3b30" stopOpacity="0.9" />
+                    <stop offset="42%" stopColor="#ff3b30" stopOpacity="0.5" />
+                    <stop offset="100%" stopColor="#ff3b30" stopOpacity="0" />
+                </radialGradient>
+            </defs>
+
             <BoardArt />
 
             {showGrid && <CalibrationGrid />}
@@ -191,22 +370,53 @@ export function BoardScene({ state, showGrid, matrix, onButton }: Props) {
                 </g>
             ))}
 
-            {/* Mirrored micro:bit 5x5 display. The rectangles use the same
-                pixel grid as the artwork, so lit pixels sit exactly on the
-                drawn matrix instead of floating over it. */}
-            {matrix.map((on, index) => {
+            {/* Mirrored micro:bit 5x5 display. Each lit pixel has a red core
+                whose intensity follows the native matrix brightness and a soft
+                halo whose opacity follows the same level; unlit pixels stay
+                dark with no glow. Rect coordinates keep the artwork grid. */}
+            {matrix.map((level, index) => {
                 const column = index % 5
                 const row = Math.floor(index / 5)
+                const x = (MATRIX.x + column * MATRIX.dx) * width
+                const y = (MATRIX.y + row * MATRIX.dy) * height
+                const intensity = Math.max(0, Math.min(1, Number(level) || 0))
+                const cx = x + ledWidth / 2
+                const cy = y + ledHeight / 2
+                if (intensity <= 0) {
+                    return (
+                        <rect
+                            key={index}
+                            x={x}
+                            y={y}
+                            width={ledWidth}
+                            height={ledHeight}
+                            rx={1.5}
+                            className="microbit-led-off"
+                        />
+                    )
+                }
                 return (
-                    <rect
-                        key={index}
-                        x={(MATRIX.x + column * MATRIX.dx) * width}
-                        y={(MATRIX.y + row * MATRIX.dy) * height}
-                        width={MATRIX.width * width}
-                        height={MATRIX.height * height}
-                        rx={1.5}
-                        className={on ? "microbit-led-on" : "microbit-led-off"}
-                    />
+                    <g key={index} className="microbit-led-pixel">
+                        <ellipse
+                            cx={cx}
+                            cy={cy}
+                            rx={ledWidth * 1.55}
+                            ry={ledHeight * 1.25}
+                            fill="url(#microbit-led-halo)"
+                            opacity={intensity}
+                            className="microbit-led-halo"
+                        />
+                        <rect
+                            x={x}
+                            y={y}
+                            width={ledWidth}
+                            height={ledHeight}
+                            rx={1.5}
+                            fill="#ff2d2d"
+                            opacity={0.2 + 0.8 * intensity}
+                            className="microbit-led-on"
+                        />
+                    </g>
                 )
             })}
 
@@ -226,12 +436,21 @@ export function BoardScene({ state, showGrid, matrix, onButton }: Props) {
                 r={BUTTONS.B.r * width}
                 onButton={onButton}
             />
-            <BoardButton
-                button="A+B"
-                cx={BUTTONS.AB.x * width}
-                cy={BUTTONS.AB.y * height}
-                r={BUTTONS.AB.r * width}
+
+            <ABControl
+                cx={CONTROLS.AB.x * width}
+                cy={CONTROLS.AB.y * height}
+                width={CONTROLS.AB.width * width}
+                height={CONTROLS.AB.height * height}
+                available={abAvailable}
                 onButton={onButton}
+            />
+            <ShakeControl
+                cx={CONTROLS.SHAKE.x * width}
+                cy={CONTROLS.SHAKE.y * height}
+                r={CONTROLS.SHAKE.r * width}
+                available={shakeAvailable}
+                onShake={onShake}
             />
 
             {BLIXELS.map((position, index) => {

@@ -60,6 +60,13 @@ export const BUTTONS = {
     AB: { x: 0.765, y: 0.31951, r: 0.02 },
 }
 
+// Native-style controls added along the clear right margin of the artwork so
+// they never cover board hardware. Coordinates are normalized to the scene.
+export const CONTROLS = {
+    AB: { x: 0.948, y: 0.47, width: 0.074, height: 0.058 },
+    SHAKE: { x: 0.948, y: 0.70, r: 0.042 },
+}
+
 // Parts this panel does not simulate. They are drawn only as dashed regions
 // so the limitation is visible instead of implied. The bounds follow the V4
 // component rectangles (or the component's visible body where the file only

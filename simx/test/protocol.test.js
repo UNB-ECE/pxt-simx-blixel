@@ -6,6 +6,8 @@ import {
     PROTOCOL_VERSION,
     applyDriverEvent,
     initialState,
+    ledIntensityFromOpacity,
+    matrixChanged,
     parseMessage,
     pixelCss,
     reduce,
@@ -184,4 +186,25 @@ test("reducer never mutates its input", () => {
     reduce(state, { v: 1, type: "motor", motor: "left", direction: "forward", speed: 9 })
     reduce(state, { v: 1, type: "blixel", pixels: [1, 2, 3, 4, 5], brightness: 1 })
     assert.equal(JSON.stringify(state), snapshot)
+})
+
+test("led opacity maps back to native brightness without a boolean threshold", () => {
+    assert.equal(ledIntensityFromOpacity(0), 0)
+    assert.equal(ledIntensityFromOpacity(-1), 0)
+    assert.equal(ledIntensityFromOpacity(1), 1)
+    // Native opacity for 20% brightness: (51/255 * 155 + 100) / 255.
+    assert.equal(ledIntensityFromOpacity(0.5137), 0.2)
+    // Native opacity for a barely lit pixel still produces a tiny glow.
+    assert.ok(ledIntensityFromOpacity(0.3945) > 0)
+    assert.equal(ledIntensityFromOpacity(0.3945), 0.004)
+})
+
+test("matrix comparison preserves intermediate brightness updates", () => {
+    const idle = Array(25).fill(0)
+    const low = idle.map((_, index) => (index === 0 ? 0.2 : 0))
+    const medium = idle.map((_, index) => (index === 0 ? 0.6 : 0))
+    assert.equal(matrixChanged(idle, idle), false)
+    assert.equal(matrixChanged(idle, low), true)
+    assert.equal(matrixChanged(low, medium), true)
+    assert.equal(matrixChanged(low, low.map(value => value + 0.001)), false)
 })
