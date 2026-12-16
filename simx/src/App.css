@@ -404,14 +404,9 @@
     to { transform: rotate(360deg); }
 }
 
-/* Visible board shake response when SHAKE is activated. */
-.board-shake-target {
-    transform-box: fill-box;
-    transform-origin: center;
-}
-
-.board-shake-target.is-shaking,
-.motor3d-layer.is-shaking {
+/* Visible board shake response when SHAKE is activated. The whole scene
+   wrapper animates in screen space so SVG overlays and 3D wires stay aligned. */
+.scene-wrap.is-shaking {
     animation: board-shake 520ms ease-in-out;
 }
 
@@ -511,8 +506,7 @@
         transition: none;
     }
 
-    .board-shake-target.is-shaking,
-    .motor3d-layer.is-shaking {
+    .scene-wrap.is-shaking {
         animation: none;
     }
 
@@ -593,12 +587,13 @@
 
 .motor3d-fallback {
     position: absolute;
-    top: 12px;
+    top: 140px;
     right: 12px;
     bottom: auto;
     left: auto;
     z-index: 6;
-    max-width: 180px;
+    box-sizing: border-box;
+    max-width: 160px;
     padding: 10px 12px;
     border-radius: 8px;
     background: rgba(15, 18, 24, 0.88);

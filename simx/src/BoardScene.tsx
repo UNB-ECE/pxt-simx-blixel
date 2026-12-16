@@ -368,20 +368,19 @@ export function BoardScene({
     useEffect(() => () => window.clearTimeout(shakeTimer.current), [])
 
     const triggerShake = () => {
-        const target = shakeRef.current
-        const layer = target?.closest(".scene-wrap")?.querySelector<HTMLElement>(".motor3d-layer")
-        const animated: Element[] = []
-        if (target) animated.push(target)
-        if (layer) animated.push(layer)
-        animated.forEach(el => {
-            el.classList.remove("is-shaking")
-            void el.getBoundingClientRect()
-            el.classList.add("is-shaking")
-        })
-        window.clearTimeout(shakeTimer.current)
-        shakeTimer.current = window.setTimeout(() => {
-            animated.forEach(el => el.classList.remove("is-shaking"))
-        }, 600)
+        // Animate the shared scene wrapper so the SVG board, 3D motor/wire
+        // canvas and overlays move together in screen space.
+        const target = shakeRef.current?.closest(".scene-wrap")
+        if (target) {
+            target.classList.remove("is-shaking")
+            void target.getBoundingClientRect()
+            target.classList.add("is-shaking")
+            window.clearTimeout(shakeTimer.current)
+            shakeTimer.current = window.setTimeout(
+                () => target.classList.remove("is-shaking"),
+                600,
+            )
+        }
         onShake()
     }
 
@@ -407,7 +406,7 @@ export function BoardScene({
             {/* Original landscape coordinates are rotated 90 degrees CCW into
                 the portrait viewBox: (x, y) -> (y, 1000 - x). */}
             <g transform={`translate(0 ${VIEWBOX.width}) rotate(-90)`}>
-                <g ref={shakeRef} className="board-shake-target">
+                <g ref={shakeRef} className="board-art-group">
                     <BoardArt />
 
                     {showGrid && <CalibrationGrid />}

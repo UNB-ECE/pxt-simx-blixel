@@ -256,21 +256,18 @@ async function main() {
         await mock.evaluate(() => { window.__events = [] })
         await clickControl(".scene-control-shake")
         const shakingDuring = await panel.evaluate(() =>
-            document.querySelector(".board-shake-target")?.classList.contains("is-shaking"))
+            document.querySelector(".scene-wrap")?.classList.contains("is-shaking"))
         assert.equal(shakingDuring, true, "SHAKE did not start board shake animation")
         await new Promise(resolve => setTimeout(resolve, 750))
         const shakingAfter = await panel.evaluate(() =>
-            document.querySelector(".board-shake-target")?.classList.contains("is-shaking"))
+            document.querySelector(".scene-wrap")?.classList.contains("is-shaking"))
         assert.equal(shakingAfter, false, "board shake animation did not finish")
-        const layerShaking = await panel.evaluate(() =>
-            document.querySelector(".board-shake-target")?.classList.contains("is-shaking"))
-        assert.equal(layerShaking, false)
         await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }])
-        await panel.evaluate(() => document.querySelector(".board-shake-target")?.classList.add("is-shaking"))
+        await panel.evaluate(() => document.querySelector(".scene-wrap")?.classList.add("is-shaking"))
         const reducedAnimation = await panel.evaluate(() =>
-            getComputedStyle(document.querySelector(".board-shake-target")).animationName)
+            getComputedStyle(document.querySelector(".scene-wrap")).animationName)
         assert.equal(reducedAnimation, "none", "reduced motion did not disable board shake")
-        await panel.evaluate(() => document.querySelector(".board-shake-target")?.classList.remove("is-shaking"))
+        await panel.evaluate(() => document.querySelector(".scene-wrap")?.classList.remove("is-shaking"))
         await page.emulateMediaFeatures([])
         await clickControl(".scene-control-ab")
         const firstEvents = await mock.evaluate(() => window.__events)
@@ -416,6 +413,7 @@ async function main() {
         const fallback = await fallbackPage.evaluate(() => {
             const card = document.querySelector(".motor3d-fallback")?.getBoundingClientRect()
             const motors = [...document.querySelectorAll(".scene-wrap .motor")].map(el => el.getBoundingClientRect())
+            const controls = [...document.querySelectorAll(".scene-control")].map(el => el.getBoundingClientRect())
             const ring = document.querySelector(".motor-speed-ring")
             const overlaps = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom)
             return {
@@ -423,9 +421,10 @@ async function main() {
                 canvas: Boolean(document.querySelector("canvas")),
                 flatMotors: motors.length,
                 overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-                controls: document.querySelectorAll(".scene-control").length,
+                controls: controls.length,
                 ringStroke: ring ? getComputedStyle(ring).stroke : null,
                 cardOverlapsMotor: card ? motors.some(motor => overlaps(card, motor)) : false,
+                cardOverlapsControl: card ? controls.some(control => overlaps(card, control)) : false,
             }
         })
         assert.equal(fallback.fallback, true)
@@ -435,6 +434,7 @@ async function main() {
         assert.equal(fallback.controls, 2)
         assert.notEqual(fallback.ringStroke, "none", "flat motor styling was lost")
         assert.equal(fallback.cardOverlapsMotor, false, "fallback card overlaps flat motor indicators")
+        assert.equal(fallback.cardOverlapsControl, false, "fallback card overlaps scene controls")
         await fallbackPage.screenshot({ path: path.join(EVIDENCE, "motors3d-fallback-mobile.png") })
         checks.push("non-WebGL fallback and mobile layout PASS")
         await fallbackPage.close()
