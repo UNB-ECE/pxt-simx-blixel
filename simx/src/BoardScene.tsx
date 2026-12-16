@@ -1,6 +1,6 @@
 import { BoardArt } from "./BoardArt"
 import { useEffect, useRef, useState } from "react"
-import { BLIXELS, BUTTONS, CONTROLS, MATRIX, MOTORS, PORTRAIT_VIEWBOX, VIEWBOX } from "./layout"
+import { BLIXELS, BUTTONS, CONTROLS, MATRIX, MOTORS, PORTRAIT_VIEWBOX, SCENE_VIEWBOX, VIEWBOX } from "./layout"
 import type { MicrobitButton } from "./useMicrobitMirror"
 import type { Point } from "./layout"
 import { pixelCss } from "./protocol.js"
@@ -361,6 +361,7 @@ export function BoardScene({
     const ledWidth = MATRIX.width * width
     const ledHeight = MATRIX.height * height
     const portrait = PORTRAIT_VIEWBOX
+    const scene = SCENE_VIEWBOX
     const shakeRef = useRef<SVGGElement>(null)
     const shakeTimer = useRef<number | undefined>(undefined)
 
@@ -368,27 +369,33 @@ export function BoardScene({
 
     const triggerShake = () => {
         const target = shakeRef.current
-        if (target) {
-            target.classList.remove("is-shaking")
-            void target.getBoundingClientRect()
-            target.classList.add("is-shaking")
-            window.clearTimeout(shakeTimer.current)
-            shakeTimer.current = window.setTimeout(
-                () => target.classList.remove("is-shaking"),
-                600,
-            )
-        }
+        const layer = target?.closest(".scene-wrap")?.querySelector<HTMLElement>(".motor3d-layer")
+        const animated: Element[] = []
+        if (target) animated.push(target)
+        if (layer) animated.push(layer)
+        animated.forEach(el => {
+            el.classList.remove("is-shaking")
+            void el.getBoundingClientRect()
+            el.classList.add("is-shaking")
+        })
+        window.clearTimeout(shakeTimer.current)
+        shakeTimer.current = window.setTimeout(() => {
+            animated.forEach(el => el.classList.remove("is-shaking"))
+        }, 600)
         onShake()
     }
 
     return (
         <svg
             className="board-scene"
-            viewBox={`0 0 ${portrait.width} ${portrait.height}`}
-            preserveAspectRatio="xMidYMin meet"
+            viewBox={`0 0 ${scene.width} ${scene.height}`}
+            preserveAspectRatio="xMidYMid meet"
             role="group"
             aria-label="UNB Dev Board, showing the five BLiXel LEDs and the motors"
         >
+            <desc>
+                Not simulated: ESP32, micro:bit module, OLED, mikroBUS A/B, CAN, and servos.
+            </desc>
             <defs>
                 <radialGradient id="microbit-led-halo" cx="50%" cy="50%" r="50%">
                     <stop offset="0%" stopColor="#ff3b30" stopOpacity="0.9" />

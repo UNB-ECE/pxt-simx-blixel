@@ -172,7 +172,7 @@ async function main() {
         assert.equal(presentation.panelBackground, "rgb(255, 255, 255)")
         assert.equal(presentation.sceneBackground, "rgb(255, 255, 255)")
         assert.equal(presentation.unsupportedCount, 0, "dashed unsupported overlays remain")
-        assert.equal(presentation.viewBox, "0 0 613.445 1000")
+        assert.equal(presentation.viewBox, "0 0 613.445 1180")
         assert.match(presentation.transform, /rotate\(-90\)/)
         assert.equal(presentation.surfaceFill, "rgb(255, 255, 255)", "controls are not white")
         assert.match(presentation.aFill, /rgb\(109, 40, 217\)|rgb\(124, 58, 237\)/, "A button is not purple")
@@ -262,6 +262,16 @@ async function main() {
         const shakingAfter = await panel.evaluate(() =>
             document.querySelector(".board-shake-target")?.classList.contains("is-shaking"))
         assert.equal(shakingAfter, false, "board shake animation did not finish")
+        const layerShaking = await panel.evaluate(() =>
+            document.querySelector(".board-shake-target")?.classList.contains("is-shaking"))
+        assert.equal(layerShaking, false)
+        await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }])
+        await panel.evaluate(() => document.querySelector(".board-shake-target")?.classList.add("is-shaking"))
+        const reducedAnimation = await panel.evaluate(() =>
+            getComputedStyle(document.querySelector(".board-shake-target")).animationName)
+        assert.equal(reducedAnimation, "none", "reduced motion did not disable board shake")
+        await panel.evaluate(() => document.querySelector(".board-shake-target")?.classList.remove("is-shaking"))
+        await page.emulateMediaFeatures([])
         await clickControl(".scene-control-ab")
         const firstEvents = await mock.evaluate(() => window.__events)
         assert.ok(firstEvents.includes("Shake:pointerup"), "SHAKE not forwarded")
@@ -369,6 +379,32 @@ async function main() {
         await new Promise(resolve => setTimeout(resolve, 250))
         checks.push("3D motor animation/halt/drag/inspect/reset PASS")
 
+        // Cross-aspect responsive checks: portrait scene framing is shared by
+        // SVG and 3D canvas, no overflow at desktop/mobile sizes.
+        for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+            await page.setViewport({ ...viewport, deviceScaleFactor: 1 })
+            await new Promise(resolve => setTimeout(resolve, 250))
+            const layout = await panel.evaluate(() => {
+                const board = document.querySelector(".board-scene")
+                const controls = [...document.querySelectorAll(".scene-control")].map(el => el.getBoundingClientRect())
+                const fallback = document.querySelector(".motor3d-fallback")
+                return {
+                    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+                    canvas: Boolean(document.querySelector("canvas")),
+                    viewBox: board?.getAttribute("viewBox"),
+                    controlsInside: controls.every(rect => rect.left >= 0 && rect.top >= 0 && rect.right <= window.innerWidth && rect.bottom <= window.innerHeight),
+                    fallback: fallback ? fallback.getBoundingClientRect().toJSON() : null,
+                }
+            })
+            assert.equal(layout.overflow, false, `overflow at ${viewport.width}x${viewport.height}`)
+            assert.equal(layout.canvas, true)
+            assert.equal(layout.viewBox, "0 0 613.445 1180")
+            assert.equal(layout.controlsInside, true)
+        }
+        await page.setViewport({ width: 480, height: 924, deviceScaleFactor: 1 })
+        await new Promise(resolve => setTimeout(resolve, 250))
+        await page.screenshot({ path: path.join(EVIDENCE, "presentation-desktop-portrait.png") })
+
         // #876 responsive fallback and mobile layout.
         const fallbackPage = await browser.newPage()
         await fallbackPage.setViewport({ width: 375, height: 667, deviceScaleFactor: 1 })
@@ -377,18 +413,28 @@ async function main() {
         await fallbackPage.goto(`${base}/?no3d=1`, { waitUntil: "domcontentloaded", timeout: 30000 })
         await fallbackPage.waitForSelector(".panel", { timeout: 30000 })
         await new Promise(resolve => setTimeout(resolve, 500))
-        const fallback = await fallbackPage.evaluate(() => ({
-            fallback: Boolean(document.querySelector(".motor3d-fallback")),
-            canvas: Boolean(document.querySelector("canvas")),
-            flatMotors: document.querySelectorAll(".scene-wrap .motor").length,
-            overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-            controls: document.querySelectorAll(".scene-control").length,
-        }))
+        const fallback = await fallbackPage.evaluate(() => {
+            const card = document.querySelector(".motor3d-fallback")?.getBoundingClientRect()
+            const motors = [...document.querySelectorAll(".scene-wrap .motor")].map(el => el.getBoundingClientRect())
+            const ring = document.querySelector(".motor-speed-ring")
+            const overlaps = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom)
+            return {
+                fallback: Boolean(card),
+                canvas: Boolean(document.querySelector("canvas")),
+                flatMotors: motors.length,
+                overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+                controls: document.querySelectorAll(".scene-control").length,
+                ringStroke: ring ? getComputedStyle(ring).stroke : null,
+                cardOverlapsMotor: card ? motors.some(motor => overlaps(card, motor)) : false,
+            }
+        })
         assert.equal(fallback.fallback, true)
         assert.equal(fallback.canvas, false)
         assert.equal(fallback.flatMotors, 2)
         assert.equal(fallback.overflow, false)
         assert.equal(fallback.controls, 2)
+        assert.notEqual(fallback.ringStroke, "none", "flat motor styling was lost")
+        assert.equal(fallback.cardOverlapsMotor, false, "fallback card overlaps flat motor indicators")
         await fallbackPage.screenshot({ path: path.join(EVIDENCE, "motors3d-fallback-mobile.png") })
         checks.push("non-WebGL fallback and mobile layout PASS")
         await fallbackPage.close()

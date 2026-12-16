@@ -328,13 +328,90 @@
     pointer-events: none;
 }
 
+.blixel-glow {
+    filter: blur(8px);
+    pointer-events: none;
+}
+
+.motor {
+    transition: opacity 160ms ease;
+}
+
+.motor-off {
+    opacity: 0.42;
+}
+
+.motor-speed-track {
+    fill: none;
+    /* Dark enough to read against the pale artwork and the green terminals. */
+    stroke: rgba(15, 30, 30, 0.35);
+    stroke-width: 4;
+}
+
+.motor-speed-ring {
+    fill: none;
+    stroke: #6fe3a8;
+    stroke-width: 4;
+    stroke-linecap: round;
+    transition: stroke-dasharray 120ms linear;
+}
+
+.motor-off .motor-speed-ring {
+    stroke: #8d94a3;
+}
+
+.motor-tire {
+    fill: #14171d;
+    stroke: #3a4150;
+    stroke-width: 2;
+}
+
+.motor-rim {
+    fill: #252a33;
+    stroke: #3f4654;
+    stroke-width: 1;
+}
+
+.motor-spoke {
+    stroke: #9aa1b0;
+    stroke-width: 3;
+    stroke-linecap: round;
+    transform-box: fill-box;
+    transform-origin: center;
+}
+
+.motor-hub {
+    fill: #c9a227;
+    stroke: #7a6114;
+    stroke-width: 1;
+}
+
+.motor-direction {
+    fill: #6fe3a8;
+}
+
+.motor-brake {
+    fill: #e8c766;
+}
+
+.motor-off .motor-direction,
+.motor-off .motor-brake {
+    fill: #8d94a3;
+}
+
+@keyframes wheel-spin {
+    from { transform: rotate(0deg); }
+    to { transform: rotate(360deg); }
+}
+
 /* Visible board shake response when SHAKE is activated. */
 .board-shake-target {
     transform-box: fill-box;
     transform-origin: center;
 }
 
-.board-shake-target.is-shaking {
+.board-shake-target.is-shaking,
+.motor3d-layer.is-shaking {
     animation: board-shake 520ms ease-in-out;
 }
 
@@ -434,7 +511,8 @@
         transition: none;
     }
 
-    .board-shake-target.is-shaking {
+    .board-shake-target.is-shaking,
+    .motor3d-layer.is-shaking {
         animation: none;
     }
 
@@ -515,10 +593,12 @@
 
 .motor3d-fallback {
     position: absolute;
-    left: 12px;
-    bottom: 56px;
+    top: 12px;
+    right: 12px;
+    bottom: auto;
+    left: auto;
     z-index: 6;
-    max-width: 320px;
+    max-width: 180px;
     padding: 10px 12px;
     border-radius: 8px;
     background: rgba(15, 18, 24, 0.88);

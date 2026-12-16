@@ -65,7 +65,7 @@ test("rotated portrait board and motor deck project onto the 3D scene plane", ()
 })
 
 test("wire anchors stay attached to the mapped motor body", () => {
-    const position = { x: -4.25, y: 0.65 }
+    const position = { x: -1.3, y: -5.85 }
     const anchor = motorWireAnchor(position)
     assert.equal(anchor.x, position.x - 0.35)
     assert.equal(anchor.y, position.y + 0.13)
