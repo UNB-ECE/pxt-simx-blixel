@@ -5,9 +5,8 @@
     height: 100%;
     padding: 0;
     margin: 0;
-    color: #f4ecfa;
-    /* Match the V4 artwork's pale backdrop so any letterboxing blends in. */
-    background: #b3b9c1;
+    color: #1b1e26;
+    background: #ffffff;
     overflow: hidden;
 }
 
@@ -73,7 +72,7 @@
     min-height: 0;
     border-radius: 0;
     overflow: hidden;
-    background: #b3b9c1;
+    background: #ffffff;
 }
 
 .board-scene {
@@ -229,45 +228,50 @@
 }
 
 .scene-control-surface {
-    fill: rgba(22, 25, 33, 0.86);
-    stroke: rgba(244, 236, 250, 0.72);
-    stroke-width: 2;
+    fill: #ffffff;
+    stroke: rgba(27, 30, 38, 0.35);
+    stroke-width: 3;
+    filter: drop-shadow(0 2px 4px rgba(15, 23, 42, 0.22));
     transition: fill 120ms ease, stroke 120ms ease;
 }
 
 .scene-control-label {
-    fill: #f4ecfa;
-    font-size: 19px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
+    fill: #1b1e26;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 0.02em;
     pointer-events: none;
     user-select: none;
+}
+
+.scene-control-label-shake {
+    font-size: 16px;
 }
 
 .scene-control-icon,
 .scene-control-wave {
     fill: none;
-    stroke: #f4ecfa;
-    stroke-width: 4;
+    stroke: #1b1e26;
+    stroke-width: 4.5;
     stroke-linecap: round;
     pointer-events: none;
 }
 
 .scene-control-pressed {
-    fill: rgba(111, 227, 168, 0.36);
-    stroke: #6fe3a8;
+    fill: rgba(27, 30, 38, 0.12);
+    stroke: #1b1e26;
     stroke-width: 2;
     pointer-events: none;
 }
 
 .scene-control:focus-visible .scene-control-surface,
 .scene-control:hover .scene-control-surface {
-    stroke: #6fe3a8;
+    stroke: #2563eb;
 }
 
 .scene-control-shake.is-pressed .scene-control-surface {
-    fill: rgba(111, 227, 168, 0.3);
-    stroke: #6fe3a8;
+    fill: #e2e8f0;
+    stroke: #1b1e26;
 }
 
 .scene-control-unavailable {
@@ -276,17 +280,7 @@
 }
 
 .scene-control-unavailable:hover .scene-control-surface {
-    stroke: rgba(244, 236, 250, 0.72);
-}
-
-@keyframes shake-wiggle {
-    0%, 100% { transform: translateX(0); }
-    25% { transform: translateX(-2px); }
-    75% { transform: translateX(2px); }
-}
-
-.scene-control-shake.is-pressed {
-    animation: shake-wiggle 180ms linear infinite;
+    stroke: rgba(27, 30, 38, 0.35);
 }
 
 .board-button-hit {
@@ -294,163 +288,65 @@
     outline: none;
 }
 
-.board-button-hit > circle:first-child {
-    fill: transparent;
+.board-button-hit .board-button-visible {
     pointer-events: all;
+    stroke-width: 3;
+    transition: fill 120ms ease, stroke 120ms ease;
 }
 
-.board-button-hit:focus-visible > circle:first-child {
-    stroke: #6fe3a8;
-    stroke-width: 2;
+.board-button-a .board-button-visible {
+    fill: #6d28d9;
+    stroke: #4c1d95;
+}
+
+.board-button-b .board-button-visible {
+    fill: #15803d;
+    stroke: #14532d;
+}
+
+.board-button-label {
+    fill: #ffffff;
+    font-size: 30px;
+    font-weight: 800;
+    pointer-events: none;
+    user-select: none;
+}
+
+.board-button-hit:hover .board-button-visible {
+    filter: brightness(1.1);
+}
+
+.board-button-hit:focus-visible .board-button-visible {
+    stroke: #f59e0b;
+    stroke-width: 5;
 }
 
 .board-button-pressed {
-    fill: rgba(111, 227, 168, 0.35);
+    fill: rgba(255, 255, 255, 0.35);
+    stroke: #ffffff;
+    stroke-width: 2.5;
     pointer-events: none;
 }
 
-.board-badge-mark {
-    fill: #3a2a45;
-}
-
-.board-badge-mark-sub {
-    fill: #8b7d95;
-}
-
-.board-antenna {
-    fill: none;
-    stroke: #8d94a3;
-    stroke-width: 2;
-}
-
-.board-screen {
-    fill: #0f1a24;
-    stroke: #2f4a5a;
-    stroke-width: 1.5;
-}
-
-.board-usb {
-    fill: #2a2e38;
-    stroke: #4a5160;
-    stroke-width: 1.2;
-}
-
-.board-usb-port {
-    fill: #0c0e12;
-}
-
-.board-led-strip {
-    fill: #1a1d24;
-    stroke: #2c313b;
-    stroke-width: 1.2;
-}
-
-.board-button-inner {
-    fill: #3a3f4a;
-    stroke: #5a6170;
-    stroke-width: 1;
-}
-
-.board-bottom-base {
-    fill: #1c1f27;
-    stroke: #3a4150;
-    stroke-width: 1.5;
-}
-
-.board-bottom-pad {
-    fill: #c9a227;
-    stroke: #7a6114;
-    stroke-width: 1;
-}
-
-.blixel-glow {
-    filter: blur(8px);
-    pointer-events: none;
-}
-
-.motor {
-    transition: opacity 160ms ease;
-}
-
-.motor-off {
-    opacity: 0.42;
-}
-
-.motor-speed-track {
-    fill: none;
-    /* Dark enough to read against the pale artwork and the green terminals. */
-    stroke: rgba(15, 30, 30, 0.35);
-    stroke-width: 4;
-}
-
-.motor-speed-ring {
-    fill: none;
-    stroke: #6fe3a8;
-    stroke-width: 4;
-    stroke-linecap: round;
-    transition: stroke-dasharray 120ms linear;
-}
-
-.motor-off .motor-speed-ring {
-    stroke: #8d94a3;
-}
-
-.motor-tire {
-    fill: #14171d;
-    stroke: #3a4150;
-    stroke-width: 2;
-}
-
-.motor-rim {
-    fill: #252a33;
-    stroke: #3f4654;
-    stroke-width: 1;
-}
-
-.motor-spoke {
-    stroke: #9aa1b0;
-    stroke-width: 3;
-    stroke-linecap: round;
+/* Visible board shake response when SHAKE is activated. */
+.board-shake-target {
     transform-box: fill-box;
     transform-origin: center;
 }
 
-.motor-hub {
-    fill: #c9a227;
-    stroke: #7a6114;
-    stroke-width: 1;
+.board-shake-target.is-shaking {
+    animation: board-shake 520ms ease-in-out;
 }
 
-.motor-direction {
-    fill: #6fe3a8;
-}
-
-.motor-brake {
-    fill: #e8c766;
-}
-
-.motor-off .motor-direction,
-.motor-off .motor-brake {
-    fill: #8d94a3;
-}
-
-@keyframes wheel-spin {
-    from { transform: rotate(0deg); }
-    to { transform: rotate(360deg); }
-}
-
-.unsupported rect {
-    /* Cyan reads on both the pale backdrop and the dark components. */
-    fill: rgba(0, 150, 190, 0.07);
-    stroke: rgba(0, 130, 170, 0.75);
-    stroke-width: 1.5;
-    stroke-dasharray: 7 5;
-}
-
-.unsupported text {
-    fill: rgba(255, 255, 255, 0.7);
-    font-size: 15px;
-    font-weight: 600;
+@keyframes board-shake {
+    0%, 100% { transform: translate(0, 0) rotate(0deg); }
+    12% { transform: translate(-7px, 4px) rotate(-1.4deg); }
+    25% { transform: translate(7px, -4px) rotate(1.3deg); }
+    38% { transform: translate(-6px, -3px) rotate(-1.1deg); }
+    50% { transform: translate(6px, 3px) rotate(1.1deg); }
+    63% { transform: translate(-4px, 2px) rotate(-0.7deg); }
+    76% { transform: translate(4px, -2px) rotate(0.6deg); }
+    88% { transform: translate(-2px, 1px) rotate(-0.3deg); }
 }
 
 .calibration-grid line {
@@ -538,6 +434,10 @@
         transition: none;
     }
 
+    .board-shake-target.is-shaking {
+        animation: none;
+    }
+
     .motor-spokes {
         animation: none !important;
     }
@@ -567,14 +467,17 @@
 
 .motor3d-toolbar {
     position: absolute;
-    left: 12px;
+    top: 12px;
     right: 12px;
-    bottom: 12px;
+    bottom: auto;
+    left: auto;
     z-index: 5;
     display: flex;
-    flex-wrap: wrap;
-    align-items: center;
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: flex-end;
     gap: 6px;
+    max-width: 160px;
     pointer-events: auto;
 }
 
@@ -603,10 +506,11 @@
 .motor3d-note {
     padding: 4px 8px;
     border-radius: 6px;
-    background: rgba(255, 255, 255, 0.82);
+    background: rgba(255, 255, 255, 0.92);
     color: #1b1e26;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 600;
+    text-align: right;
 }
 
 .motor3d-fallback {

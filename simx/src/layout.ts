@@ -10,6 +10,10 @@
 
 export const VIEWBOX = { width: 1000, height: 613.445 }
 
+// The board is presented vertically by rotating the artwork 90 degrees
+// counter-clockwise, so the rendered scene viewBox swaps width and height.
+export const PORTRAIT_VIEWBOX = { width: VIEWBOX.height, height: VIEWBOX.width }
+
 export interface Point {
     x: number
     y: number
@@ -60,11 +64,11 @@ export const BUTTONS = {
     AB: { x: 0.765, y: 0.31951, r: 0.02 },
 }
 
-// Native-style controls added along the clear right margin of the artwork so
-// they never cover board hardware. Coordinates are normalized to the scene.
+// White native-style SHAKE and A+B controls in the top-left corner of the
+// vertical simulator image. Coordinates are normalized to PORTRAIT_VIEWBOX.
 export const CONTROLS = {
-    AB: { x: 0.948, y: 0.47, width: 0.074, height: 0.058 },
-    SHAKE: { x: 0.948, y: 0.70, r: 0.042 },
+    AB: { x: 0.32, y: 0.085, width: 0.22, height: 0.062 },
+    SHAKE: { x: 0.10, y: 0.085, r: 0.085 },
 }
 
 // Parts this panel does not simulate. They are drawn only as dashed regions

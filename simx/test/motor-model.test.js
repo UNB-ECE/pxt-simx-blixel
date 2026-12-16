@@ -7,6 +7,8 @@ import { fileURLToPath } from "node:url"
 import {
     BASE_ANGULAR_SPEED,
     BOARD_WORLD,
+    SCENE_WORLD,
+    DEFAULT_VIEW_TARGET,
     DEFAULT_MOTOR_POSITIONS,
     MOTOR_CHANNELS,
     MOTOR_POSITION_BOUNDS,
@@ -40,18 +42,26 @@ test("channel mapping assigns left/right to distinct wired motor channels", () =
     assert.deepEqual(Object.keys(DEFAULT_MOTOR_POSITIONS).sort(), ["left", "right"])
 })
 
-test("board terminals project onto the shared 3D board plane", () => {
-    assert.equal(BOARD_WORLD.width, 10)
+test("rotated portrait board and motor deck project onto the 3D scene plane", () => {
+    assert.ok(BOARD_WORLD.width < BOARD_WORLD.height, "board is portrait")
+    assert.ok(BOARD_WORLD.height === 10)
+    assert.ok(SCENE_WORLD.height > BOARD_WORLD.height, "scene adds a motor deck below the board")
+    assert.ok(DEFAULT_VIEW_TARGET.y < 0, "camera target includes the bottom motor deck")
     const center = boardPointToWorld({ x: 0.5, y: 0.5 })
     assert.deepEqual(center, { x: 0, y: 0 })
+    // Original top-left rotates 90 degrees counter-clockwise to bottom-left.
+    const topLeft = boardPointToWorld({ x: 0, y: 0 })
+    assert.ok(topLeft.x < 0 && topLeft.y < -4)
     const terminals = {
         left: { x: 0.06387, y: 0.64658 },
         right: { x: 0.06387, y: 0.90137 },
     }
     const left = boardTerminalFor("left", terminals)
     const right = boardTerminalFor("right", terminals)
-    assert.ok(left.x < -4 && right.x < -4)
-    assert.ok(left.y > right.y, "motor 1/left terminal is above motor 2/right")
+    assert.ok(left.x < right.x, "motor 1/left terminal is left of motor 2/right on the bottom edge")
+    assert.ok(left.y < -4 && right.y < -4, "terminals sit on the rotated bottom edge")
+    assert.ok(DEFAULT_MOTOR_POSITIONS.left.y < -5 && DEFAULT_MOTOR_POSITIONS.right.y < -5,
+        "default 3D motors render in the deck outside the board image")
 })
 
 test("wire anchors stay attached to the mapped motor body", () => {

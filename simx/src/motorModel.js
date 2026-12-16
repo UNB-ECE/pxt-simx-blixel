@@ -3,12 +3,20 @@
 // Kept dependency-free so the same definitions are unit-tested with
 // `node --test` and imported by the React/Three renderer.
 
+// The board artwork is rotated 90 degrees counter-clockwise (portrait) and a
+// motor deck sits below the board image so the 3D motors render outside it.
+const ORIGINAL_ASPECT = 1000 / 613.445
 export const BOARD_WORLD = {
-    width: 10,
-    // Matches the simulator scene viewBox (1000 x 613.445).
-    aspect: 1000 / 613.445,
+    width: 10 / ORIGINAL_ASPECT,
+    height: 10,
+    aspect: 1 / ORIGINAL_ASPECT,
 }
-BOARD_WORLD.height = BOARD_WORLD.width / BOARD_WORLD.aspect
+export const SCENE_WORLD = {
+    width: BOARD_WORLD.width,
+    height: 11.8,
+    aspect: BOARD_WORLD.width / 11.8,
+}
+export const DEFAULT_VIEW_TARGET = { x: 0, y: -0.9, z: 0 }
 
 export const MOTOR_CHANNELS = {
     left: {
@@ -23,26 +31,28 @@ export const MOTOR_CHANNELS = {
     },
 }
 
-// Starting positions in board-world units (board plane is z = 0).
+// Starting positions in the deck below the rotated board image (board bottom
+// edge is y = -5; the deck extends to y = -6.8 in scene-world units).
 export const DEFAULT_MOTOR_POSITIONS = {
-    left: { x: -4.25, y: 0.65 },
-    right: { x: -4.25, y: -1.55 },
+    left: { x: -1.3, y: -5.85 },
+    right: { x: 1.4, y: -5.85 },
 }
 
-// Keep a dragged assembly reachable in the default board-fitted view
-// (visible plane is roughly x +/-5.0 and y +/-3.067, minus the motor radius).
+// Keep a dragged assembly reachable in the portrait scene.
 export const MOTOR_POSITION_BOUNDS = {
-    minX: -4.55,
-    maxX: 4.55,
-    minY: -2.55,
-    maxY: 2.55,
+    minX: -2.65,
+    maxX: 2.65,
+    minY: -6.4,
+    maxY: 4.5,
 }
 
 export const BASE_ANGULAR_SPEED = Math.PI * 3
 
+// Map an original artwork normalized point through the 90-degree
+// counter-clockwise rotation into portrait scene-world coordinates.
 export function boardPointToWorld(point) {
-    const x = (Number(point.x) - 0.5) * BOARD_WORLD.width
-    const y = (0.5 - Number(point.y)) * BOARD_WORLD.height
+    const x = (Number(point.y) - 0.5) * BOARD_WORLD.width
+    const y = (Number(point.x) - 0.5) * BOARD_WORLD.height
     return { x, y }
 }
 
