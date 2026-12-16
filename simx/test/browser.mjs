@@ -16,7 +16,7 @@ const CHANNEL = "unb-ece/pxt-unbdev-board"
 async function loadPuppeteer() {
     const candidates = [
         process.env.PUPPETEER_MODULE,
-        path.resolve(ROOT, "../../../pxt-microbit/node_modules/puppeteer/lib/esm/puppeteer/puppeteer.js"),
+        path.resolve(ROOT, "../../pxt-microbit/node_modules/puppeteer/lib/esm/puppeteer/puppeteer.js"),
         "puppeteer",
     ].filter(Boolean)
     for (const candidate of candidates) {
@@ -78,11 +78,19 @@ for (const [selector, name] of [["[aria-label='A']","A"],["[aria-label='B']","B"
 async function main() {
     const puppeteer = await loadPuppeteer()
     if (!puppeteer) {
-        console.log("browser checks skipped: puppeteer is not installed (set PUPPETEER_MODULE)")
+        const message = "puppeteer is not installed (set PUPPETEER_MODULE or run from the platform checkout)"
+        if (process.env.REQUIRE_BROWSER) throw new Error(`browser checks required: ${message}`)
+        console.log(`browser checks skipped: ${message}`)
         return
     }
     fs.mkdirSync(EVIDENCE, { recursive: true })
     const executablePath = await findChrome(puppeteer)
+    if (!executablePath) {
+        const message = "Chrome executable not found (set CHROME_PATH or install the pinned browser)"
+        if (process.env.REQUIRE_BROWSER) throw new Error(`browser checks required: ${message}`)
+        console.log(`browser checks skipped: ${message}`)
+        return
+    }
     const browser = await puppeteer.launch({
         headless: "new",
         executablePath,
@@ -189,22 +197,41 @@ async function main() {
             await page.mouse.click(box.x, box.y)
             await new Promise(resolve => setTimeout(resolve, 150))
         }
+        const boxFor = async text => panel.evaluate(label => {
+            const el = document.querySelector(`[aria-label="${label}"]`)
+            const rect = el.getBoundingClientRect()
+            return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+        }, text)
+        await mock.evaluate(() => { window.__events = [] })
         await clickControl(".scene-control-shake")
         await clickControl(".scene-control-ab")
-        for (const label of ["Press A button", "Press B button"]) {
-            const box = await panel.evaluate(text => {
-                const el = document.querySelector(`[aria-label="${text}"]`)
-                const rect = el.getBoundingClientRect()
-                return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
-            }, label)
-            await page.mouse.click(box.x, box.y)
-            await new Promise(resolve => setTimeout(resolve, 120))
-        }
+        const firstEvents = await mock.evaluate(() => window.__events)
+        assert.ok(firstEvents.includes("Shake:pointerup"), "SHAKE not forwarded")
+        assert.ok(firstEvents.includes("A+B:pointerdown") && firstEvents.includes("A+B:pointerup"), "A+B not forwarded")
+        await mock.evaluate(() => { window.__events = [] })
+
+        // F-875-01 regression: hovering over A and leaving without pressing
+        // must not dispatch a native pointerup/click, and a normal click
+        // followed by leaving must dispatch exactly one down/up pair.
+        const aBox = await boxFor("Press A button")
+        await page.mouse.move(aBox.x, aBox.y)
+        await new Promise(resolve => setTimeout(resolve, 100))
+        await page.mouse.move(aBox.x - 120, aBox.y)
+        await new Promise(resolve => setTimeout(resolve, 150))
+        assert.deepEqual(await mock.evaluate(() => window.__events), [], "hover-leave generated A events")
+        await page.mouse.click(aBox.x, aBox.y)
+        await new Promise(resolve => setTimeout(resolve, 120))
+        await page.mouse.move(aBox.x - 120, aBox.y)
+        await new Promise(resolve => setTimeout(resolve, 150))
+        const aEvents = await mock.evaluate(() => window.__events)
+        assert.deepEqual(aEvents, ["A:pointerdown", "A:pointerup"], "A click/leave produced duplicate events")
+
+        const bBox = await boxFor("Press B button")
+        await page.mouse.click(bBox.x, bBox.y)
+        await new Promise(resolve => setTimeout(resolve, 120))
         const events = await mock.evaluate(() => window.__events)
-        assert.ok(events.includes("Shake:pointerup"), "SHAKE not forwarded")
-        assert.ok(events.includes("A+B:pointerdown") && events.includes("A+B:pointerup"), "A+B not forwarded")
-        assert.ok(events.includes("A:pointerdown") && events.includes("B:pointerup"), "A/B not forwarded")
-        checks.push("SHAKE/A+B/A/B native forwarding and availability PASS")
+        assert.ok(events.includes("B:pointerdown") && events.includes("B:pointerup"), "B not forwarded")
+        checks.push("SHAKE/A+B/A/B native forwarding, availability and F-875-01 guards PASS")
 
         // #876 state-driven 3D motors, controls, reset and drag.
         const sendState = async motors => {
@@ -247,6 +274,25 @@ async function main() {
         await new Promise(resolve => setTimeout(resolve, 450))
         const stoppedB = await page.screenshot({ encoding: "base64" })
         assert.equal(stoppedA, stoppedB, "3D wheels kept rotating after stop")
+
+        // Orbit by dragging empty scene space, then verify reset restores the
+        // board-fitted scene (clip excludes the toolbar to avoid hover noise).
+        const sceneClip = { x: 0, y: 0, width: 1000, height: 540 }
+        await page.mouse.move(10, 10)
+        const baseline = await page.screenshot({ encoding: "base64", clip: sceneClip })
+        await page.mouse.move(760, 480)
+        await page.mouse.down()
+        await page.mouse.move(690, 430, { steps: 6 })
+        await page.mouse.up()
+        await new Promise(resolve => setTimeout(resolve, 250))
+        await page.mouse.move(10, 10)
+        const orbited = await page.screenshot({ encoding: "base64", clip: sceneClip })
+        assert.notEqual(orbited, baseline, "empty-area drag did not orbit the 3D camera")
+        await panel.evaluate(() => [...document.querySelectorAll(".motor3d-toolbar button")].find(b => b.textContent === "Reset view").click())
+        await new Promise(resolve => setTimeout(resolve, 300))
+        await page.mouse.move(10, 10)
+        const reset = await page.screenshot({ encoding: "base64", clip: sceneClip })
+        assert.equal(reset, baseline, "Reset view did not restore the initial scene")
 
         // Drag a motor, inspect and reset controls change the scene.
         await page.mouse.move(75, 242)
