@@ -15,6 +15,7 @@ interface Props {
     onShake: () => void
     shakeAvailable: boolean
     abAvailable: boolean
+    showFlatMotors?: boolean
 }
 
 /**
@@ -332,6 +333,7 @@ export function BoardScene({
     onShake,
     shakeAvailable,
     abAvailable,
+    showFlatMotors = true,
 }: Props) {
     const { width, height } = VIEWBOX
     const ledWidth = MATRIX.width * width
@@ -488,18 +490,22 @@ export function BoardScene({
                 )
             })}
 
-            <MotorIndicator
-                label="L"
-                position={MOTORS.left}
-                motor={state.motors.left}
-                enabled={state.motors.enabled}
-            />
-            <MotorIndicator
-                label="R"
-                position={MOTORS.right}
-                motor={state.motors.right}
-                enabled={state.motors.enabled}
-            />
+            {showFlatMotors && (
+                <>
+                    <MotorIndicator
+                        label="L"
+                        position={MOTORS.left}
+                        motor={state.motors.left}
+                        enabled={state.motors.enabled}
+                    />
+                    <MotorIndicator
+                        label="R"
+                        position={MOTORS.right}
+                        motor={state.motors.right}
+                        enabled={state.motors.enabled}
+                    />
+                </>
+            )}
         </svg>
     )
 }

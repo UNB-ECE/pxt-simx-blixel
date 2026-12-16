@@ -546,3 +546,96 @@
         filter: none;
     }
 }
+
+/* Hybrid 3D motor layer over the SVG board. */
+.scene-wrap {
+    touch-action: none;
+}
+
+.motor3d-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+}
+
+.motor3d-canvas {
+    position: absolute !important;
+    inset: 0;
+    width: 100% !important;
+    height: 100% !important;
+}
+
+.motor3d-toolbar {
+    position: absolute;
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    z-index: 5;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    pointer-events: auto;
+}
+
+.motor3d-toolbar button {
+    padding: 5px 10px;
+    border: 1px solid rgba(27, 30, 38, 0.45);
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.9);
+    color: #1b1e26;
+    font: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.motor3d-toolbar button:hover {
+    background: #fff;
+    border-color: #1b1e26;
+}
+
+.motor3d-toolbar button:focus-visible {
+    outline: 2px solid #1b7f5b;
+    outline-offset: 2px;
+}
+
+.motor3d-note {
+    padding: 4px 8px;
+    border-radius: 6px;
+    background: rgba(255, 255, 255, 0.82);
+    color: #1b1e26;
+    font-size: 11px;
+    font-weight: 600;
+}
+
+.motor3d-fallback {
+    position: absolute;
+    right: 12px;
+    bottom: 56px;
+    z-index: 6;
+    max-width: 320px;
+    padding: 10px 12px;
+    border-radius: 8px;
+    background: rgba(15, 18, 24, 0.88);
+    color: #f4ecfa;
+    font-size: 12px;
+    pointer-events: auto;
+}
+
+.motor3d-fallback p {
+    margin: 0 0 4px;
+}
+
+.motor3d-fallback ul {
+    margin: 4px 0 6px;
+    padding-left: 18px;
+}
+
+.motor3d-fallback .motor3d-note {
+    display: inline-block;
+    margin: 0;
+    background: transparent;
+    color: #d9c5e8;
+    padding: 0;
+}
