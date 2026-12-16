@@ -10,6 +10,18 @@
 
 export const VIEWBOX = { width: 1000, height: 613.445 }
 
+// The board is presented vertically by rotating the artwork 90 degrees
+// counter-clockwise, so the rendered scene viewBox swaps width and height.
+export const PORTRAIT_VIEWBOX = { width: VIEWBOX.height, height: VIEWBOX.width }
+
+// Full portrait scene viewBox including the bottom deck reserved for 3D TT
+// motors (118% of board height). SVG and Three.js camera share this framing so
+// wires and board overlays align at every responsive/fullscreen aspect ratio.
+export const SCENE_VIEWBOX = {
+    width: PORTRAIT_VIEWBOX.width,
+    height: PORTRAIT_VIEWBOX.height * 1.18,
+}
+
 export interface Point {
     x: number
     y: number
@@ -60,17 +72,16 @@ export const BUTTONS = {
     AB: { x: 0.765, y: 0.31951, r: 0.02 },
 }
 
-// Native-style controls added along the clear right margin of the artwork so
-// they never cover board hardware. Coordinates are normalized to the scene.
+// White native-style SHAKE and A+B controls in the top-left corner of the
+// vertical simulator image. Coordinates are normalized to PORTRAIT_VIEWBOX.
 export const CONTROLS = {
-    AB: { x: 0.948, y: 0.47, width: 0.074, height: 0.058 },
-    SHAKE: { x: 0.948, y: 0.70, r: 0.042 },
+    AB: { x: 0.32, y: 0.085, width: 0.22, height: 0.062 },
+    SHAKE: { x: 0.10, y: 0.085, r: 0.085 },
 }
 
-// Parts this panel does not simulate. They are drawn only as dashed regions
-// so the limitation is visible instead of implied. The bounds follow the V4
-// component rectangles (or the component's visible body where the file only
-// marks its connector).
+// Parts this panel does not simulate. Feature #906 removed the dashed overlay
+// rendering; this list remains the documented limitation reference (the SVG
+// exposes an accessible description instead).
 export const UNSUPPORTED: Region[] = [
     { id: "esp32", label: "ESP32", x: 0.07059, y: 0.03836, width: 0.22353, height: 0.35890 },
     { id: "microbit", label: "micro:bit", x: 0.68067, y: 0.23288, width: 0.20168, height: 0.39726 },

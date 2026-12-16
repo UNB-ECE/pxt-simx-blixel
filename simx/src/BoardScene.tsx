@@ -1,6 +1,6 @@
 import { BoardArt } from "./BoardArt"
-import { useRef, useState } from "react"
-import { BLIXELS, BUTTONS, CONTROLS, MATRIX, MOTORS, UNSUPPORTED, VIEWBOX } from "./layout"
+import { useEffect, useRef, useState } from "react"
+import { BLIXELS, BUTTONS, CONTROLS, MATRIX, MOTORS, PORTRAIT_VIEWBOX, SCENE_VIEWBOX, VIEWBOX } from "./layout"
 import type { MicrobitButton } from "./useMicrobitMirror"
 import type { Point } from "./layout"
 import { pixelCss } from "./protocol.js"
@@ -19,11 +19,9 @@ interface Props {
 }
 
 /**
- * A transparent, keyboard-accessible touch target over one micro:bit button.
- *
- * The overlay forwards presses to the main micro:bit simulator through
- * `onButton`; the pressed ring is the only visible feedback the panel adds,
- * because the button artwork itself is part of the board image.
+ * Visible purple A / green B control over the mirrored micro:bit buttons.
+ * The buttons rotate with the vertical board artwork, while the letter stays
+ * upright for readability.
  */
 function BoardButton({
     button,
@@ -32,7 +30,7 @@ function BoardButton({
     r,
     onButton,
 }: {
-    button: MicrobitButton
+    button: "A" | "B"
     cx: number
     cy: number
     r: number
@@ -52,7 +50,7 @@ function BoardButton({
             role="button"
             tabIndex={0}
             aria-label={`Press ${button} button`}
-            className="board-button-hit"
+            className={`board-button-hit board-button-${button === "A" ? "a" : "b"}`}
             onPointerDown={event => {
                 event.preventDefault()
                 set(true)
@@ -70,15 +68,27 @@ function BoardButton({
                 if (event.key === "Enter" || event.key === " ") set(false)
             }}
         >
-            <circle cx={cx} cy={cy} r={r} fill="transparent" />
+            <title>{button} button</title>
+            <circle cx={cx} cy={cy} r={r} className="board-button-visible" />
+            <text
+                x={cx}
+                y={cy}
+                textAnchor="middle"
+                dominantBaseline="central"
+                className="board-button-label"
+                transform={`rotate(90 ${cx} ${cy})`}
+                aria-hidden="true"
+            >
+                {button}
+            </text>
             {pressed && <circle cx={cx} cy={cy} r={r} className="board-button-pressed" />}
         </g>
     )
 }
 
 /**
- * Visible A+B control that mirrors the native micro:bit combined button.
- * Pressing sends down; releasing sends up, so the native button pair produces
+ * White native-style A+B control that mirrors the combined micro:bit button.
+ * Pressing sends down; releasing sends up so the native button pair produces
  * one combined event rather than independent A and B clicks.
  */
 function ABControl({
@@ -162,8 +172,8 @@ function ABControl({
 }
 
 /**
- * Native-style SHAKE gesture control: a circular motion token rather than a
- * conventional push button, activating the native shake gesture on release.
+ * White native-style SHAKE gesture token in the top-left control cluster,
+ * activating the native shake gesture on release.
  */
 function ShakeControl({
     cx,
@@ -218,22 +228,23 @@ function ShakeControl({
             <title>Shake</title>
             <circle cx={cx} cy={cy} r={r} className="scene-control-surface" />
             <path
-                d={`M ${cx - r * 0.48} ${cy - r * 0.1} q ${r * 0.16} ${-r * 0.38} ${r * 0.32} 0 q ${r * 0.16} ${r * 0.38} ${r * 0.32} 0 q ${r * 0.16} ${-r * 0.38} ${r * 0.32} 0`}
+                d={`M ${cx - r * 0.42} ${cy - r * 0.28} q ${r * 0.14} ${-r * 0.32} ${r * 0.28} 0 q ${r * 0.14} ${r * 0.32} ${r * 0.28} 0 q ${r * 0.14} ${-r * 0.32} ${r * 0.28} 0`}
                 className="scene-control-icon"
             />
             <path
-                d={`M ${cx - r * 0.62} ${cy - r * 0.42} q ${r * 0.2} ${-r * 0.22} ${r * 0.4} 0`}
+                d={`M ${cx - r * 0.52} ${cy - r * 0.52} q ${r * 0.17} ${-r * 0.18} ${r * 0.34} 0`}
                 className="scene-control-wave"
             />
             <path
-                d={`M ${cx + r * 0.22} ${cy + r * 0.42} q ${r * 0.2} ${r * 0.22} ${r * 0.4} 0`}
+                d={`M ${cx + r * 0.18} ${cy - r * 0.06} q ${r * 0.17} ${r * 0.18} ${r * 0.34} 0`}
                 className="scene-control-wave"
             />
             <text
                 x={cx}
-                y={cy + r + 19}
+                y={cy + r * 0.48}
                 textAnchor="middle"
-                className="scene-control-label"
+                dominantBaseline="central"
+                className="scene-control-label scene-control-label-shake"
                 aria-hidden="true"
             >
                 SHAKE
@@ -329,13 +340,12 @@ function MotorIndicator({ label, position, motor, enabled }: MotorProps) {
 }
 
 /**
- * Renders the board artwork and every live overlay: the mirrored micro:bit
- * display and buttons, the five BLiXel LEDs, both motor indicators, the
- * native-style SHAKE and A+B controls, and the dashed regions for hardware
- * the panel does not simulate.
+ * Renders the vertical board scene (rotated 90 degrees counter-clockwise),
+ * mirrored micro:bit display, colored A/B controls, BLiXel LEDs, white
+ * top-left SHAKE/A+B controls and the flat fallback motor indicators.
  *
- * Positions come from `layout.ts`, which is calibrated against the V4 front
- * artwork's own coordinate layer.
+ * The 3D TT motor canvas is a sibling overlay in MotorStage so the motors sit
+ * in the deck below the board image instead of over the artwork.
  */
 export function BoardScene({
     state,
@@ -350,15 +360,41 @@ export function BoardScene({
     const { width, height } = VIEWBOX
     const ledWidth = MATRIX.width * width
     const ledHeight = MATRIX.height * height
+    const portrait = PORTRAIT_VIEWBOX
+    const scene = SCENE_VIEWBOX
+    const shakeRef = useRef<SVGGElement>(null)
+    const shakeTimer = useRef<number | undefined>(undefined)
+
+    useEffect(() => () => window.clearTimeout(shakeTimer.current), [])
+
+    const triggerShake = () => {
+        // Animate the shared scene wrapper so the SVG board, 3D motor/wire
+        // canvas and overlays move together in screen space.
+        const target = shakeRef.current?.closest(".scene-wrap")
+        if (target) {
+            target.classList.remove("is-shaking")
+            void target.getBoundingClientRect()
+            target.classList.add("is-shaking")
+            window.clearTimeout(shakeTimer.current)
+            shakeTimer.current = window.setTimeout(
+                () => target.classList.remove("is-shaking"),
+                600,
+            )
+        }
+        onShake()
+    }
 
     return (
         <svg
             className="board-scene"
-            viewBox={`0 0 ${width} ${height}`}
+            viewBox={`0 0 ${scene.width} ${scene.height}`}
             preserveAspectRatio="xMidYMid meet"
             role="group"
             aria-label="UNB Dev Board, showing the five BLiXel LEDs and the motors"
         >
+            <desc>
+                Not simulated: ESP32, micro:bit module, OLED, mikroBUS A/B, CAN, and servos.
+            </desc>
             <defs>
                 <radialGradient id="microbit-led-halo" cx="50%" cy="50%" r="50%">
                     <stop offset="0%" stopColor="#ff3b30" stopOpacity="0.9" />
@@ -367,157 +403,145 @@ export function BoardScene({
                 </radialGradient>
             </defs>
 
-            <BoardArt />
+            {/* Original landscape coordinates are rotated 90 degrees CCW into
+                the portrait viewBox: (x, y) -> (y, 1000 - x). */}
+            <g transform={`translate(0 ${VIEWBOX.width}) rotate(-90)`}>
+                <g ref={shakeRef} className="board-art-group">
+                    <BoardArt />
 
-            {showGrid && <CalibrationGrid />}
+                    {showGrid && <CalibrationGrid />}
 
-            {UNSUPPORTED.map(region => (
-                <g key={region.id} className="unsupported">
-                    <title>{region.label}: not simulated</title>
-                    <rect
-                        x={region.x * width}
-                        y={region.y * height}
-                        width={region.width * width}
-                        height={region.height * height}
-                        rx={8}
+                    {/* Mirrored micro:bit 5x5 display. */}
+                    {matrix.map((level, index) => {
+                        const column = index % 5
+                        const row = Math.floor(index / 5)
+                        const x = (MATRIX.x + column * MATRIX.dx) * width
+                        const y = (MATRIX.y + row * MATRIX.dy) * height
+                        const intensity = Math.max(0, Math.min(1, Number(level) || 0))
+                        const cx = x + ledWidth / 2
+                        const cy = y + ledHeight / 2
+                        if (intensity <= 0) {
+                            return (
+                                <rect
+                                    key={index}
+                                    x={x}
+                                    y={y}
+                                    width={ledWidth}
+                                    height={ledHeight}
+                                    rx={1.5}
+                                    className="microbit-led-off"
+                                />
+                            )
+                        }
+                        return (
+                            <g key={index} className="microbit-led-pixel">
+                                <ellipse
+                                    cx={cx}
+                                    cy={cy}
+                                    rx={ledWidth * 1.55}
+                                    ry={ledHeight * 1.25}
+                                    fill="url(#microbit-led-halo)"
+                                    opacity={intensity}
+                                    className="microbit-led-halo"
+                                />
+                                <rect
+                                    x={x}
+                                    y={y}
+                                    width={ledWidth}
+                                    height={ledHeight}
+                                    rx={1.5}
+                                    fill="#ff2d2d"
+                                    opacity={0.2 + 0.8 * intensity}
+                                    className="microbit-led-on"
+                                />
+                            </g>
+                        )
+                    })}
+
+                    {/* Individual A/B controls colored purple and green. */}
+                    <BoardButton
+                        button="A"
+                        cx={BUTTONS.A.x * width}
+                        cy={BUTTONS.A.y * height}
+                        r={BUTTONS.A.r * width}
+                        onButton={onButton}
                     />
+                    <BoardButton
+                        button="B"
+                        cx={BUTTONS.B.x * width}
+                        cy={BUTTONS.B.y * height}
+                        r={BUTTONS.B.r * width}
+                        onButton={onButton}
+                    />
+
+                    {BLIXELS.map((position, index) => {
+                        const pixel = state.blixel.pixels[index] || 0
+                        const full = pixelCss(pixel, 255)
+                        const fill = pixelCss(pixel, state.blixel.brightness)
+                        const lit = pixel !== 0 && state.blixel.brightness > 0
+                        const glow = lit ? 0.35 + 0.65 * (state.blixel.brightness / 255) : 0
+                        return (
+                            <g
+                                key={index}
+                                className="blixel"
+                                transform={`translate(${position.x * width} ${position.y * height})`}
+                            >
+                                <title>
+                                    BLiXel {index + 1}: {fill}
+                                </title>
+                                {lit && (
+                                    <>
+                                        <circle r={30} className="blixel-glow" fill={full} opacity={glow * 0.6} />
+                                        <circle
+                                            r={12}
+                                            fill={full}
+                                            stroke={full}
+                                            strokeWidth={2.5}
+                                            strokeOpacity={0.95}
+                                            className="blixel-light"
+                                        />
+                                    </>
+                                )}
+                            </g>
+                        )
+                    })}
+
+                    {showFlatMotors && (
+                        <>
+                            <MotorIndicator
+                                label="L"
+                                position={MOTORS.left}
+                                motor={state.motors.left}
+                                enabled={state.motors.enabled}
+                            />
+                            <MotorIndicator
+                                label="R"
+                                position={MOTORS.right}
+                                motor={state.motors.right}
+                                enabled={state.motors.enabled}
+                            />
+                        </>
+                    )}
                 </g>
-            ))}
+            </g>
 
-            {/* Mirrored micro:bit 5x5 display. Each lit pixel has a red core
-                whose intensity follows the native matrix brightness and a soft
-                halo whose opacity follows the same level; unlit pixels stay
-                dark with no glow. Rect coordinates keep the artwork grid. */}
-            {matrix.map((level, index) => {
-                const column = index % 5
-                const row = Math.floor(index / 5)
-                const x = (MATRIX.x + column * MATRIX.dx) * width
-                const y = (MATRIX.y + row * MATRIX.dy) * height
-                const intensity = Math.max(0, Math.min(1, Number(level) || 0))
-                const cx = x + ledWidth / 2
-                const cy = y + ledHeight / 2
-                if (intensity <= 0) {
-                    return (
-                        <rect
-                            key={index}
-                            x={x}
-                            y={y}
-                            width={ledWidth}
-                            height={ledHeight}
-                            rx={1.5}
-                            className="microbit-led-off"
-                        />
-                    )
-                }
-                return (
-                    <g key={index} className="microbit-led-pixel">
-                        <ellipse
-                            cx={cx}
-                            cy={cy}
-                            rx={ledWidth * 1.55}
-                            ry={ledHeight * 1.25}
-                            fill="url(#microbit-led-halo)"
-                            opacity={intensity}
-                            className="microbit-led-halo"
-                        />
-                        <rect
-                            x={x}
-                            y={y}
-                            width={ledWidth}
-                            height={ledHeight}
-                            rx={1.5}
-                            fill="#ff2d2d"
-                            opacity={0.2 + 0.8 * intensity}
-                            className="microbit-led-on"
-                        />
-                    </g>
-                )
-            })}
-
-            {/* Mirrored micro:bit buttons. The artwork carries the physical
-                button faces; these targets only forward presses. */}
-            <BoardButton
-                button="A"
-                cx={BUTTONS.A.x * width}
-                cy={BUTTONS.A.y * height}
-                r={BUTTONS.A.r * width}
-                onButton={onButton}
-            />
-            <BoardButton
-                button="B"
-                cx={BUTTONS.B.x * width}
-                cy={BUTTONS.B.y * height}
-                r={BUTTONS.B.r * width}
-                onButton={onButton}
-            />
-
+            {/* White native-style controls stay upright at the top-left of the
+                vertical simulator image. */}
             <ABControl
-                cx={CONTROLS.AB.x * width}
-                cy={CONTROLS.AB.y * height}
-                width={CONTROLS.AB.width * width}
-                height={CONTROLS.AB.height * height}
+                cx={CONTROLS.AB.x * portrait.width}
+                cy={CONTROLS.AB.y * portrait.height}
+                width={CONTROLS.AB.width * portrait.width}
+                height={CONTROLS.AB.height * portrait.height}
                 available={abAvailable}
                 onButton={onButton}
             />
             <ShakeControl
-                cx={CONTROLS.SHAKE.x * width}
-                cy={CONTROLS.SHAKE.y * height}
-                r={CONTROLS.SHAKE.r * width}
+                cx={CONTROLS.SHAKE.x * portrait.width}
+                cy={CONTROLS.SHAKE.y * portrait.height}
+                r={CONTROLS.SHAKE.r * portrait.width}
                 available={shakeAvailable}
-                onShake={onShake}
+                onShake={triggerShake}
             />
-
-            {BLIXELS.map((position, index) => {
-                const pixel = state.blixel.pixels[index] || 0
-                const full = pixelCss(pixel, 255)
-                const fill = pixelCss(pixel, state.blixel.brightness)
-                // The lens is filled with the designated colour at full
-                // saturation; brightness dims the halo instead of turning the
-                // package centre dark at low settings such as 20%.
-                const lit = pixel !== 0 && state.blixel.brightness > 0
-                const glow = lit ? 0.35 + 0.65 * (state.blixel.brightness / 255) : 0
-                return (
-                    <g
-                        key={index}
-                        className="blixel"
-                        transform={`translate(${position.x * width} ${position.y * height})`}
-                    >
-                        <title>
-                            BLiXel {index + 1}: {fill}
-                        </title>
-                        {lit && (
-                            <>
-                                <circle r={30} className="blixel-glow" fill={full} opacity={glow * 0.6} />
-                                <circle
-                                    r={12}
-                                    fill={full}
-                                    stroke={full}
-                                    strokeWidth={2.5}
-                                    strokeOpacity={0.95}
-                                    className="blixel-light"
-                                />
-                            </>
-                        )}
-                    </g>
-                )
-            })}
-
-            {showFlatMotors && (
-                <>
-                    <MotorIndicator
-                        label="L"
-                        position={MOTORS.left}
-                        motor={state.motors.left}
-                        enabled={state.motors.enabled}
-                    />
-                    <MotorIndicator
-                        label="R"
-                        position={MOTORS.right}
-                        motor={state.motors.right}
-                        enabled={state.motors.enabled}
-                    />
-                </>
-            )}
         </svg>
     )
 }

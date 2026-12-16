@@ -6,7 +6,8 @@ import motorModelUrl from "./assets/models/tt-motor-3d.glb"
 import wheelModelUrl from "./assets/models/tt-wheel-3d.glb"
 import { MOTORS } from "./layout"
 import {
-    BOARD_WORLD,
+    SCENE_WORLD,
+    DEFAULT_VIEW_TARGET,
     DEFAULT_MOTOR_POSITIONS,
     MOTOR_CHANNELS,
     advanceWheelAngle,
@@ -35,9 +36,9 @@ function CameraRig({ view }: { view: { current: ViewState } }) {
 
     useFrame(() => {
         const aspect = Math.max(0.01, size.width / size.height)
-        const fitHeight = aspect >= BOARD_WORLD.aspect
-            ? BOARD_WORLD.height
-            : BOARD_WORLD.width / aspect
+        const fitHeight = aspect >= SCENE_WORLD.aspect
+            ? SCENE_WORLD.height
+            : SCENE_WORLD.width / aspect
         const fov = THREE.MathUtils.degToRad((camera as THREE.PerspectiveCamera).fov || 35)
         const distance = (fitHeight / 2) / Math.tan(fov / 2) * view.current.zoom
         const { yaw, pitch, target } = view.current
@@ -233,7 +234,7 @@ const DEFAULT_VIEW: ViewState = {
     yaw: 0,
     pitch: 0,
     zoom: 1,
-    target: { x: 0, y: 0, z: 0 },
+    target: { ...DEFAULT_VIEW_TARGET },
 }
 
 /**
@@ -393,7 +394,7 @@ export function MotorStage({ state, onFallback }: StageProps) {
                     style={{ pointerEvents: "none" }}
                     dpr={[1, 2]}
                     gl={{ alpha: true, antialias: true }}
-                    camera={{ fov: 35, near: 0.1, far: 100, position: [0, 0, 9.73] }}
+                    camera={{ fov: 35, near: 0.1, far: 100, position: [0, DEFAULT_VIEW_TARGET.y, 18.7] }}
                 >
                     <SceneContents
                         state={state}

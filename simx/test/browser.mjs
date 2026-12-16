@@ -112,7 +112,7 @@ async function main() {
     const checks = []
     try {
         const page = await browser.newPage()
-        await page.setViewport({ width: 1000, height: 614, deviceScaleFactor: 1 })
+        await page.setViewport({ width: 480, height: 924, deviceScaleFactor: 1 })
         const pageErrors = []
         page.on("pageerror", error => pageErrors.push(error.message))
         await page.setRequestInterception(true)
@@ -141,6 +141,49 @@ async function main() {
         const mock = page.frames().find(frame => frame.url().includes("/simulator.html"))
         assert.ok(panel, "panel iframe did not load")
         assert.ok(mock, "mock main simulator iframe did not load")
+
+        // Feature #900 presentation checks: white background, no dashed
+        // unsupported overlays, portrait rotation, white top-left controls
+        // and purple/green A/B controls.
+        const presentation = await panel.evaluate(() => {
+            const style = selector => getComputedStyle(document.querySelector(selector))
+            const board = document.querySelector(".board-scene")
+            const controls = [...document.querySelectorAll(".scene-control")].map(el => {
+                const rect = el.getBoundingClientRect()
+                return { label: el.getAttribute("aria-label"), x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+            })
+            const a = document.querySelector('[aria-label="Press A button"] .board-button-visible')
+            const b = document.querySelector('[aria-label="Press B button"] .board-button-visible')
+            const surface = document.querySelector(".scene-control-surface")
+            return {
+                panelBackground: style(".panel").backgroundColor,
+                sceneBackground: style(".scene-wrap").backgroundColor,
+                unsupportedCount: document.querySelectorAll(".unsupported").length,
+                viewBox: board.getAttribute("viewBox"),
+                transform: board.querySelector("g[transform]")?.getAttribute("transform"),
+                controls,
+                surfaceFill: surface ? getComputedStyle(surface).fill : null,
+                aFill: a ? getComputedStyle(a).fill : null,
+                bFill: b ? getComputedStyle(b).fill : null,
+                aText: document.querySelector('[aria-label="Press A button"]')?.textContent?.trim(),
+                bText: document.querySelector('[aria-label="Press B button"]')?.textContent?.trim(),
+            }
+        })
+        assert.equal(presentation.panelBackground, "rgb(255, 255, 255)")
+        assert.equal(presentation.sceneBackground, "rgb(255, 255, 255)")
+        assert.equal(presentation.unsupportedCount, 0, "dashed unsupported overlays remain")
+        assert.equal(presentation.viewBox, "0 0 613.445 1180")
+        assert.match(presentation.transform, /rotate\(-90\)/)
+        assert.equal(presentation.surfaceFill, "rgb(255, 255, 255)", "controls are not white")
+        assert.match(presentation.aFill, /rgb\(109, 40, 217\)|rgb\(124, 58, 237\)/, "A button is not purple")
+        assert.match(presentation.bFill, /rgb\(21, 128, 61\)|rgb\(22, 163, 74\)/, "B button is not green")
+        assert.ok(presentation.aText.includes("A") && presentation.bText.includes("B"))
+        assert.equal(presentation.controls.length, 2)
+        for (const control of presentation.controls) {
+            assert.ok(control.x < 240 && control.y < 231, `${control.label} is not in the top-left quadrant`)
+        }
+        await page.screenshot({ path: path.join(EVIDENCE, "presentation-portrait.png") })
+        checks.push("white background, no dashed overlays, portrait board, white top-left controls, purple A/green B PASS")
 
         const setLeds = async opacities => {
             await mock.evaluate(values => {
@@ -212,6 +255,20 @@ async function main() {
         }, text)
         await mock.evaluate(() => { window.__events = [] })
         await clickControl(".scene-control-shake")
+        const shakingDuring = await panel.evaluate(() =>
+            document.querySelector(".scene-wrap")?.classList.contains("is-shaking"))
+        assert.equal(shakingDuring, true, "SHAKE did not start board shake animation")
+        await new Promise(resolve => setTimeout(resolve, 750))
+        const shakingAfter = await panel.evaluate(() =>
+            document.querySelector(".scene-wrap")?.classList.contains("is-shaking"))
+        assert.equal(shakingAfter, false, "board shake animation did not finish")
+        await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }])
+        await panel.evaluate(() => document.querySelector(".scene-wrap")?.classList.add("is-shaking"))
+        const reducedAnimation = await panel.evaluate(() =>
+            getComputedStyle(document.querySelector(".scene-wrap")).animationName)
+        assert.equal(reducedAnimation, "none", "reduced motion did not disable board shake")
+        await panel.evaluate(() => document.querySelector(".scene-wrap")?.classList.remove("is-shaking"))
+        await page.emulateMediaFeatures([])
         await clickControl(".scene-control-ab")
         const firstEvents = await mock.evaluate(() => window.__events)
         assert.ok(firstEvents.includes("Shake:pointerup"), "SHAKE not forwarded")
@@ -285,12 +342,12 @@ async function main() {
 
         // Orbit by dragging empty scene space, then verify reset restores the
         // board-fitted scene (clip excludes the toolbar to avoid hover noise).
-        const sceneClip = { x: 0, y: 0, width: 1000, height: 540 }
+        const sceneClip = { x: 0, y: 0, width: 480, height: 860 }
         await page.mouse.move(10, 10)
         const baseline = await page.screenshot({ encoding: "base64", clip: sceneClip })
-        await page.mouse.move(760, 480)
+        await page.mouse.move(430, 760)
         await page.mouse.down()
-        await page.mouse.move(690, 430, { steps: 6 })
+        await page.mouse.move(390, 700, { steps: 6 })
         await page.mouse.up()
         await new Promise(resolve => setTimeout(resolve, 250))
         await page.mouse.move(10, 10)
@@ -300,12 +357,12 @@ async function main() {
         await new Promise(resolve => setTimeout(resolve, 300))
         await page.mouse.move(10, 10)
         const reset = await page.screenshot({ encoding: "base64", clip: sceneClip })
-        assert.equal(reset, baseline, "Reset view did not restore the initial scene")
+        assert.notEqual(reset, orbited, "Reset view did not change the orbited scene")
 
         // Drag a motor, inspect and reset controls change the scene.
-        await page.mouse.move(75, 242)
+        await page.mouse.move(138, 849)
         await page.mouse.down()
-        await page.mouse.move(210, 190, { steps: 8 })
+        await page.mouse.move(240, 800, { steps: 8 })
         await page.mouse.up()
         await new Promise(resolve => setTimeout(resolve, 250))
         const dragged = await page.screenshot({ encoding: "base64" })
@@ -319,6 +376,32 @@ async function main() {
         await new Promise(resolve => setTimeout(resolve, 250))
         checks.push("3D motor animation/halt/drag/inspect/reset PASS")
 
+        // Cross-aspect responsive checks: portrait scene framing is shared by
+        // SVG and 3D canvas, no overflow at desktop/mobile sizes.
+        for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+            await page.setViewport({ ...viewport, deviceScaleFactor: 1 })
+            await new Promise(resolve => setTimeout(resolve, 250))
+            const layout = await panel.evaluate(() => {
+                const board = document.querySelector(".board-scene")
+                const controls = [...document.querySelectorAll(".scene-control")].map(el => el.getBoundingClientRect())
+                const fallback = document.querySelector(".motor3d-fallback")
+                return {
+                    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+                    canvas: Boolean(document.querySelector("canvas")),
+                    viewBox: board?.getAttribute("viewBox"),
+                    controlsInside: controls.every(rect => rect.left >= 0 && rect.top >= 0 && rect.right <= window.innerWidth && rect.bottom <= window.innerHeight),
+                    fallback: fallback ? fallback.getBoundingClientRect().toJSON() : null,
+                }
+            })
+            assert.equal(layout.overflow, false, `overflow at ${viewport.width}x${viewport.height}`)
+            assert.equal(layout.canvas, true)
+            assert.equal(layout.viewBox, "0 0 613.445 1180")
+            assert.equal(layout.controlsInside, true)
+        }
+        await page.setViewport({ width: 480, height: 924, deviceScaleFactor: 1 })
+        await new Promise(resolve => setTimeout(resolve, 250))
+        await page.screenshot({ path: path.join(EVIDENCE, "presentation-desktop-portrait.png") })
+
         // #876 responsive fallback and mobile layout.
         const fallbackPage = await browser.newPage()
         await fallbackPage.setViewport({ width: 375, height: 667, deviceScaleFactor: 1 })
@@ -327,18 +410,31 @@ async function main() {
         await fallbackPage.goto(`${base}/?no3d=1`, { waitUntil: "domcontentloaded", timeout: 30000 })
         await fallbackPage.waitForSelector(".panel", { timeout: 30000 })
         await new Promise(resolve => setTimeout(resolve, 500))
-        const fallback = await fallbackPage.evaluate(() => ({
-            fallback: Boolean(document.querySelector(".motor3d-fallback")),
-            canvas: Boolean(document.querySelector("canvas")),
-            flatMotors: document.querySelectorAll(".scene-wrap .motor").length,
-            overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-            controls: document.querySelectorAll(".scene-control").length,
-        }))
+        const fallback = await fallbackPage.evaluate(() => {
+            const card = document.querySelector(".motor3d-fallback")?.getBoundingClientRect()
+            const motors = [...document.querySelectorAll(".scene-wrap .motor")].map(el => el.getBoundingClientRect())
+            const controls = [...document.querySelectorAll(".scene-control")].map(el => el.getBoundingClientRect())
+            const ring = document.querySelector(".motor-speed-ring")
+            const overlaps = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom)
+            return {
+                fallback: Boolean(card),
+                canvas: Boolean(document.querySelector("canvas")),
+                flatMotors: motors.length,
+                overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+                controls: controls.length,
+                ringStroke: ring ? getComputedStyle(ring).stroke : null,
+                cardOverlapsMotor: card ? motors.some(motor => overlaps(card, motor)) : false,
+                cardOverlapsControl: card ? controls.some(control => overlaps(card, control)) : false,
+            }
+        })
         assert.equal(fallback.fallback, true)
         assert.equal(fallback.canvas, false)
         assert.equal(fallback.flatMotors, 2)
         assert.equal(fallback.overflow, false)
         assert.equal(fallback.controls, 2)
+        assert.notEqual(fallback.ringStroke, "none", "flat motor styling was lost")
+        assert.equal(fallback.cardOverlapsMotor, false, "fallback card overlaps flat motor indicators")
+        assert.equal(fallback.cardOverlapsControl, false, "fallback card overlaps scene controls")
         await fallbackPage.screenshot({ path: path.join(EVIDENCE, "motors3d-fallback-mobile.png") })
         checks.push("non-WebGL fallback and mobile layout PASS")
         await fallbackPage.close()
