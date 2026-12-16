@@ -127,7 +127,15 @@ async function main() {
             }
             return request.continue()
         })
-        await page.goto(`${base}/__host.html`, { waitUntil: "networkidle0", timeout: 30000 })
+        await page.goto(`${base}/__host.html`, { waitUntil: "domcontentloaded", timeout: 30000 })
+        await page.waitForFunction(() => {
+            const frame = document.querySelector("#panel")
+            try {
+                return Boolean(frame && frame.contentDocument && frame.contentDocument.querySelector(".panel"))
+            } catch {
+                return false
+            }
+        }, { timeout: 30000 })
         await new Promise(resolve => setTimeout(resolve, 1200))
         const panel = page.frames().find(frame => frame.url() === `${base}/` || frame.url() === base)
         const mock = page.frames().find(frame => frame.url().includes("/simulator.html"))
@@ -316,7 +324,8 @@ async function main() {
         await fallbackPage.setViewport({ width: 375, height: 667, deviceScaleFactor: 1 })
         const errors = []
         fallbackPage.on("pageerror", error => errors.push(error.message))
-        await fallbackPage.goto(`${base}/?no3d=1`, { waitUntil: "networkidle0", timeout: 30000 })
+        await fallbackPage.goto(`${base}/?no3d=1`, { waitUntil: "domcontentloaded", timeout: 30000 })
+        await fallbackPage.waitForSelector(".panel", { timeout: 30000 })
         await new Promise(resolve => setTimeout(resolve, 500))
         const fallback = await fallbackPage.evaluate(() => ({
             fallback: Boolean(document.querySelector(".motor3d-fallback")),
