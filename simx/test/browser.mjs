@@ -1,0 +1,310 @@
+// Headless browser integration checks for the UNB Dev Board simulator panel.
+//
+// Covers the #875 LED mirror/controls/fallback and the #876 3D motor layer
+// against the production build. Puppeteer is optional in the app package and
+// is resolved from the pxt-microbit target install in CI/local verification.
+import assert from "node:assert/strict"
+import fs from "node:fs"
+import path from "node:path"
+import { fileURLToPath, pathToFileURL } from "node:url"
+import { preview } from "vite"
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
+const EVIDENCE = path.resolve(process.env.EVIDENCE_DIR || path.join(ROOT, "test-artifacts"))
+const CHANNEL = "unb-ece/pxt-unbdev-board"
+
+async function loadPuppeteer() {
+    const candidates = [
+        process.env.PUPPETEER_MODULE,
+        path.resolve(ROOT, "../../../pxt-microbit/node_modules/puppeteer/lib/esm/puppeteer/puppeteer.js"),
+        "puppeteer",
+    ].filter(Boolean)
+    for (const candidate of candidates) {
+        try {
+            const target = candidate.startsWith("/") ? pathToFileURL(candidate).href : candidate
+            const mod = await import(target)
+            return mod.default || mod
+        } catch {
+            // Try the next candidate.
+        }
+    }
+    return null
+}
+
+async function findChrome(puppeteer) {
+    if (process.env.CHROME_PATH && fs.existsSync(process.env.CHROME_PATH)) return process.env.CHROME_PATH
+    try {
+        const executable = await puppeteer.executablePath()
+        if (executable && fs.existsSync(executable)) return executable
+    } catch {
+        // Fall back to well-known local caches.
+    }
+    const cache = path.join(process.env.HOME || "", ".cache/puppeteer/chrome")
+    if (fs.existsSync(cache)) {
+        for (const version of fs.readdirSync(cache).sort().reverse()) {
+            const candidate = path.join(cache, version, "chrome-linux64/chrome")
+            if (fs.existsSync(candidate)) return candidate
+        }
+    }
+    return undefined
+}
+
+const hostHtml = `<!doctype html><html><head><meta charset="utf-8"><style>
+html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#fff}
+#simulators{width:100vw;height:100vh;position:relative}
+#main{display:none}
+#panel{width:100%;height:100%;border:0;display:block}
+</style></head><body><div id="simulators">
+<iframe id="main" src="/simulator.html" title="mock main simulator"></iframe>
+<iframe id="panel" src="/" title="UNB panel"></iframe>
+</div></body></html>`
+
+const mockSimulatorHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body>
+${Array.from({ length: 25 }, (_, i) => `<span class="sim-led" data-index="${i}" style="opacity:0"></span>`).join("")}
+<div aria-label="A" role="button" style="visibility:visible">A</div>
+<div aria-label="B" role="button" style="visibility:visible">B</div>
+<div aria-label="A+B" role="button" style="visibility:visible">A+B</div>
+<div class="sim-shake" aria-label="Shake" role="button" style="visibility:hidden">Shake</div>
+<script>
+window.__events = [];
+for (const [selector, name] of [["[aria-label='A']","A"],["[aria-label='B']","B"],["[aria-label='A+B']","A+B"],[".sim-shake","Shake"]]) {
+  const el = document.querySelector(selector);
+  for (const type of ["pointerdown","pointerup"]) {
+    el.addEventListener(type, () => window.__events.push(name + ":" + type));
+  }
+}
+</script></body></html>`
+
+async function main() {
+    const puppeteer = await loadPuppeteer()
+    if (!puppeteer) {
+        console.log("browser checks skipped: puppeteer is not installed (set PUPPETEER_MODULE)")
+        return
+    }
+    fs.mkdirSync(EVIDENCE, { recursive: true })
+    const executablePath = await findChrome(puppeteer)
+    const browser = await puppeteer.launch({
+        headless: "new",
+        executablePath,
+        args: [
+            "--no-sandbox",
+            "--use-gl=swiftshader",
+            "--enable-webgl",
+            "--ignore-gpu-blocklist",
+            "--enable-unsafe-swiftshader",
+            "--disable-dev-shm-usage",
+        ],
+    })
+    const server = await preview({
+        root: ROOT,
+        logLevel: "silent",
+        preview: { host: "127.0.0.1", port: 4199, strictPort: false },
+    })
+    const base = server.resolvedUrls.local[0].replace(/\/$/, "")
+    const checks = []
+    try {
+        const page = await browser.newPage()
+        await page.setViewport({ width: 1000, height: 614, deviceScaleFactor: 1 })
+        const pageErrors = []
+        page.on("pageerror", error => pageErrors.push(error.message))
+        await page.setRequestInterception(true)
+        page.on("request", request => {
+            const url = new URL(request.url())
+            if (url.origin !== new URL(base).origin) return request.continue()
+            if (url.pathname === "/__host.html") {
+                return request.respond({ status: 200, contentType: "text/html", body: hostHtml })
+            }
+            if (url.pathname === "/simulator.html") {
+                return request.respond({ status: 200, contentType: "text/html", body: mockSimulatorHtml })
+            }
+            return request.continue()
+        })
+        await page.goto(`${base}/__host.html`, { waitUntil: "networkidle0", timeout: 30000 })
+        await new Promise(resolve => setTimeout(resolve, 1200))
+        const panel = page.frames().find(frame => frame.url() === `${base}/` || frame.url() === base)
+        const mock = page.frames().find(frame => frame.url().includes("/simulator.html"))
+        assert.ok(panel, "panel iframe did not load")
+        assert.ok(mock, "mock main simulator iframe did not load")
+
+        const setLeds = async opacities => {
+            await mock.evaluate(values => {
+                document.querySelectorAll(".sim-led").forEach((led, index) => {
+                    led.style.opacity = String(values[index] || 0)
+                })
+            }, opacities)
+            await new Promise(resolve => setTimeout(resolve, 300))
+        }
+        const opacityForBrightness = value => (value * 155 + 100) / 255
+        const readMatrix = () => panel.evaluate(() => ({
+            lit: [...document.querySelectorAll(".microbit-led-pixel")].length,
+            cores: [...document.querySelectorAll(".microbit-led-on")].map(el => parseFloat(el.getAttribute("opacity") || "0")),
+            halos: [...document.querySelectorAll(".microbit-led-halo")].map(el => parseFloat(el.getAttribute("opacity") || "0")),
+        }))
+
+        // #875 AC6 LED emission patterns.
+        await setLeds([opacityForBrightness(0.2)])
+        const single = await readMatrix()
+        assert.equal(single.lit, 1)
+        assert.ok(Math.abs(single.halos[0] - 0.2) < 0.01)
+        assert.ok(Math.abs(single.cores[0] - 0.36) < 0.02)
+        await page.screenshot({ path: path.join(EVIDENCE, "led-single-20pct.png") })
+
+        await setLeds(Array.from({ length: 25 }, () => 1))
+        const full = await readMatrix()
+        assert.equal(full.lit, 25)
+        assert.ok(Math.abs(full.halos[0] - 1) < 0.01)
+        await page.screenshot({ path: path.join(EVIDENCE, "led-full.png") })
+
+        const ramp = [0.1, 0.25, 0.5, 0.75, 1]
+        await setLeds(ramp.map(opacityForBrightness))
+        const rampResult = await readMatrix()
+        assert.equal(rampResult.lit, 5)
+        ramp.forEach((value, index) => {
+            assert.ok(Math.abs(rampResult.halos[index] - value) < 0.02, `halo brightness ${index}`)
+            assert.ok(Math.abs(rampResult.cores[index] - (0.2 + 0.8 * value)) < 0.03, `core brightness ${index}`)
+        })
+        await page.screenshot({ path: path.join(EVIDENCE, "led-brightness-ramp.png") })
+
+        await setLeds([])
+        const cleared = await readMatrix()
+        assert.equal(cleared.lit, 0)
+        await page.screenshot({ path: path.join(EVIDENCE, "led-clear.png") })
+        checks.push("LED single/full/ramp/clear rendering PASS")
+
+        // #875 AC5 native SHAKE / A+B / A controls and availability mirroring.
+        const shakeDisabled = await panel.evaluate(() =>
+            document.querySelector(".scene-control-shake")?.getAttribute("aria-disabled"))
+        assert.equal(shakeDisabled, "true")
+        await mock.evaluate(() => { document.querySelector(".sim-shake").style.visibility = "visible" })
+        await new Promise(resolve => setTimeout(resolve, 300))
+        const shakeEnabled = await panel.evaluate(() =>
+            document.querySelector(".scene-control-shake")?.getAttribute("aria-disabled"))
+        assert.equal(shakeEnabled, "false")
+
+        const clickControl = async selector => {
+            const box = await panel.evaluate(sel => {
+                const rect = document.querySelector(sel).getBoundingClientRect()
+                return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+            }, selector)
+            await page.mouse.click(box.x, box.y)
+            await new Promise(resolve => setTimeout(resolve, 150))
+        }
+        await clickControl(".scene-control-shake")
+        await clickControl(".scene-control-ab")
+        for (const label of ["Press A button", "Press B button"]) {
+            const box = await panel.evaluate(text => {
+                const el = document.querySelector(`[aria-label="${text}"]`)
+                const rect = el.getBoundingClientRect()
+                return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
+            }, label)
+            await page.mouse.click(box.x, box.y)
+            await new Promise(resolve => setTimeout(resolve, 120))
+        }
+        const events = await mock.evaluate(() => window.__events)
+        assert.ok(events.includes("Shake:pointerup"), "SHAKE not forwarded")
+        assert.ok(events.includes("A+B:pointerdown") && events.includes("A+B:pointerup"), "A+B not forwarded")
+        assert.ok(events.includes("A:pointerdown") && events.includes("B:pointerup"), "A/B not forwarded")
+        checks.push("SHAKE/A+B/A/B native forwarding and availability PASS")
+
+        // #876 state-driven 3D motors, controls, reset and drag.
+        const sendState = async motors => {
+            await page.evaluate(({ channel, motors }) => {
+                const frame = document.querySelector("#panel")
+                const payload = new TextEncoder().encode(JSON.stringify({
+                    v: 1,
+                    type: "state",
+                    blixel: { pixels: [0xff0000, 0x00ff00, 0x0000ff, 0, 0], brightness: 255 },
+                    motors,
+                }))
+                frame.contentWindow.postMessage({ type: "messagepacket", channel, data: payload }, window.location.origin)
+            }, { channel: CHANNEL, motors })
+            await new Promise(resolve => setTimeout(resolve, 300))
+        }
+        const sendDriverEvent = async type => {
+            await page.evaluate(eventType => {
+                document.querySelector("#panel").contentWindow.postMessage({ type: eventType }, window.location.origin)
+            }, type)
+            await new Promise(resolve => setTimeout(resolve, 300))
+        }
+        await sendState({
+            enabled: true,
+            left: { direction: "forward", speed: 100 },
+            right: { direction: "backward", speed: 50 },
+        })
+        const canvas = await panel.evaluate(() => Boolean(document.querySelector(".motor3d-canvas")))
+        assert.ok(canvas, "3D motor canvas missing")
+        const toolbar = await panel.evaluate(() => [...document.querySelectorAll(".motor3d-toolbar button")].map(b => b.textContent))
+        assert.deepEqual(toolbar, ["Reset view", "Zoom +", "Zoom −", "Inspect Motor 1", "Inspect Motor 2"])
+        const before = await page.screenshot({ encoding: "base64" })
+        await new Promise(resolve => setTimeout(resolve, 500))
+        const moving = await page.screenshot({ encoding: "base64" })
+        assert.notEqual(before, moving, "3D wheels did not animate from commanded state")
+        await page.screenshot({ path: path.join(EVIDENCE, "motors3d-running.png") })
+
+        // Halt rotation when stopped.
+        await sendDriverEvent("stop")
+        const stoppedA = await page.screenshot({ encoding: "base64" })
+        await new Promise(resolve => setTimeout(resolve, 450))
+        const stoppedB = await page.screenshot({ encoding: "base64" })
+        assert.equal(stoppedA, stoppedB, "3D wheels kept rotating after stop")
+
+        // Drag a motor, inspect and reset controls change the scene.
+        await page.mouse.move(75, 242)
+        await page.mouse.down()
+        await page.mouse.move(210, 190, { steps: 8 })
+        await page.mouse.up()
+        await new Promise(resolve => setTimeout(resolve, 250))
+        const dragged = await page.screenshot({ encoding: "base64" })
+        assert.notEqual(dragged, stoppedA, "dragging the motor did not move it")
+        await page.screenshot({ path: path.join(EVIDENCE, "motors3d-dragged.png") })
+        await panel.evaluate(() => [...document.querySelectorAll(".motor3d-toolbar button")].find(b => b.textContent === "Inspect Motor 1").click())
+        await new Promise(resolve => setTimeout(resolve, 250))
+        const inspected = await page.screenshot({ encoding: "base64" })
+        assert.notEqual(inspected, dragged, "inspect control did not change the view")
+        await panel.evaluate(() => [...document.querySelectorAll(".motor3d-toolbar button")].find(b => b.textContent === "Reset view").click())
+        await new Promise(resolve => setTimeout(resolve, 250))
+        checks.push("3D motor animation/halt/drag/inspect/reset PASS")
+
+        // #876 responsive fallback and mobile layout.
+        const fallbackPage = await browser.newPage()
+        await fallbackPage.setViewport({ width: 375, height: 667, deviceScaleFactor: 1 })
+        const errors = []
+        fallbackPage.on("pageerror", error => errors.push(error.message))
+        await fallbackPage.goto(`${base}/?no3d=1`, { waitUntil: "networkidle0", timeout: 30000 })
+        await new Promise(resolve => setTimeout(resolve, 500))
+        const fallback = await fallbackPage.evaluate(() => ({
+            fallback: Boolean(document.querySelector(".motor3d-fallback")),
+            canvas: Boolean(document.querySelector("canvas")),
+            flatMotors: document.querySelectorAll(".scene-wrap .motor").length,
+            overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+            controls: document.querySelectorAll(".scene-control").length,
+        }))
+        assert.equal(fallback.fallback, true)
+        assert.equal(fallback.canvas, false)
+        assert.equal(fallback.flatMotors, 2)
+        assert.equal(fallback.overflow, false)
+        assert.equal(fallback.controls, 2)
+        await fallbackPage.screenshot({ path: path.join(EVIDENCE, "motors3d-fallback-mobile.png") })
+        checks.push("non-WebGL fallback and mobile layout PASS")
+        await fallbackPage.close()
+
+        assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join("; ")}`)
+        const summary = {
+            date: new Date().toISOString(),
+            candidate: "pxt-simx-board master followups",
+            checks,
+            screenshots: fs.readdirSync(EVIDENCE).filter(name => name.endsWith(".png")).sort(),
+            pageErrors,
+        }
+        fs.writeFileSync(path.join(EVIDENCE, "browser-checks.json"), JSON.stringify(summary, null, 2) + "\n")
+        console.log(JSON.stringify(summary, null, 2))
+    } finally {
+        await browser.close()
+        await server.httpServer.close()
+    }
+}
+
+main().catch(error => {
+    console.error(error)
+    process.exitCode = 1
+})

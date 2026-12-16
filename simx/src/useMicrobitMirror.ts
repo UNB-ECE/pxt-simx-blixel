@@ -56,7 +56,7 @@ export function useMicrobitMirror() {
                 )
                 setMatrix(prev => (matrixChanged(prev, next) ? next : prev))
             }
-            const shake = isShown(doc.querySelector('[aria-label="Shake"]'), view)
+            const shake = isShown(doc.querySelector(".sim-shake"), view)
             const ab = isShown(doc.querySelector('[aria-label="A+B"]'), view)
             setControls(prev => (prev.shake === shake && prev.ab === ab ? prev : { shake, ab }))
         }
@@ -76,7 +76,7 @@ export function useMicrobitMirror() {
 
     const shake = useCallback(() => {
         const doc = simulatorDocument()
-        const target = doc?.querySelector('[aria-label="Shake"]')
+        const target = doc?.querySelector(".sim-shake")
         if (!target) return
         // Native SHAKE fires on release, matching its pointer/keyboard handler.
         target.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }))

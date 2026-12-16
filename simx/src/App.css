@@ -611,7 +611,7 @@
 
 .motor3d-fallback {
     position: absolute;
-    right: 12px;
+    left: 12px;
     bottom: 56px;
     z-index: 6;
     max-width: 320px;
