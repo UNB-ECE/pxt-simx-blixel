@@ -189,3 +189,22 @@ export function pixelCss(pixel, brightness) {
     const b = Math.round((value & 0xff) * scale)
     return `rgb(${r} ${g} ${b})`
 }
+
+// Convert the main simulator's `.sim-led` opacity into normalized 0..1
+// intensity. The micro:bit simulator maps a lit LED to opacity
+// (brightness/255 * 155 + 100)/255, so a plain opacity threshold would lose
+// low and intermediate brightness levels.
+export function ledIntensityFromOpacity(opacity) {
+    const n = Number(opacity)
+    if (!Number.isFinite(n) || n <= 0) return 0
+    const brightness = (n * 255 - 100) / 155
+    return Math.round(Math.max(0, Math.min(1, brightness)) * 1000) / 1000
+}
+
+export function matrixChanged(previous, next, tolerance = 0.005) {
+    if (!Array.isArray(previous) || previous.length !== next.length) return true
+    for (let i = 0; i < next.length; i += 1) {
+        if (Math.abs((previous[i] || 0) - (next[i] || 0)) > tolerance) return true
+    }
+    return false
+}
