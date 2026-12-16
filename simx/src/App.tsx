@@ -1,5 +1,7 @@
-import { useEffect } from "react"
+import { useEffect, useMemo } from "react"
 import { BoardScene } from "./BoardScene"
+import { MotorStage } from "./MotorStage"
+import { supportsWebGL } from "./motor3d/webgl"
 import { useMicrobitMirror } from "./useMicrobitMirror"
 import { useSimxMessages } from "./useSimxMessages"
 import { notifyHost } from "./simxHost"
@@ -15,6 +17,10 @@ export function App() {
     const state = useSimxMessages()
     const { matrix, press, shake, shakeAvailable, abAvailable } = useMicrobitMirror()
     const showGrid = new URLSearchParams(window.location.search).has("grid")
+    const showFlatMotors = useMemo(
+        () => !supportsWebGL() || new URLSearchParams(window.location.search).has("no3d"),
+        [],
+    )
 
     useEffect(() => {
         notifyHost("simx-ready")
@@ -28,15 +34,19 @@ export function App() {
 
     return (
         <div className="panel">
-            <BoardScene
-                state={state}
-                showGrid={showGrid}
-                matrix={matrix}
-                onButton={press}
-                onShake={shake}
-                shakeAvailable={shakeAvailable}
-                abAvailable={abAvailable}
-            />
+            <div className="scene-wrap">
+                <BoardScene
+                    state={state}
+                    showGrid={showGrid}
+                    matrix={matrix}
+                    onButton={press}
+                    onShake={shake}
+                    shakeAvailable={shakeAvailable}
+                    abAvailable={abAvailable}
+                    showFlatMotors={showFlatMotors}
+                />
+                <MotorStage state={state} />
+            </div>
             <span className="sr-only" aria-live="polite">
                 {STATUS_LABEL[state.status]}
             </span>
