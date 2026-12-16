@@ -26,14 +26,16 @@ export const MOTOR_CHANNELS = {
 // Starting positions in board-world units (board plane is z = 0).
 export const DEFAULT_MOTOR_POSITIONS = {
     left: { x: -4.25, y: 0.65 },
-    right: { x: -4.25, y: -2.05 },
+    right: { x: -4.25, y: -1.55 },
 }
 
+// Keep a dragged assembly reachable in the default board-fitted view
+// (visible plane is roughly x +/-5.0 and y +/-3.067, minus the motor radius).
 export const MOTOR_POSITION_BOUNDS = {
-    minX: -5.9,
-    maxX: 5.9,
-    minY: -3.6,
-    maxY: 3.6,
+    minX: -4.55,
+    maxX: 4.55,
+    minY: -2.55,
+    maxY: 2.55,
 }
 
 export const BASE_ANGULAR_SPEED = Math.PI * 3

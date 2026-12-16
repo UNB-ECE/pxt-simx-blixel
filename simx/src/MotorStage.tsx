@@ -27,6 +27,7 @@ interface ViewState {
 
 interface StageProps {
     state: SimxState
+    onFallback?: () => void
 }
 
 function CameraRig({ view }: { view: { current: ViewState } }) {
@@ -208,7 +209,7 @@ export function MotorFallback({ state }: StageProps) {
 }
 
 class Motor3DBoundary extends Component<
-    { state: SimxState; children: ReactNode },
+    { state: SimxState; onFallback?: () => void; children: ReactNode },
     { failed: boolean }
 > {
     state = { failed: false }
@@ -219,6 +220,7 @@ class Motor3DBoundary extends Component<
 
     componentDidCatch(error: Error, info: ErrorInfo) {
         console.error("3D motor view failed; using fallback", error, info)
+        this.props.onFallback?.()
     }
 
     render() {
@@ -239,7 +241,7 @@ const DEFAULT_VIEW: ViewState = {
  * it around the board, drag empty space to orbit/zoom the camera, or focus a
  * motor for 360-degree inspection. Wheel rotation comes only from Simx state.
  */
-export function MotorStage({ state }: StageProps) {
+export function MotorStage({ state, onFallback }: StageProps) {
     const supported = useMemo(() => supportsWebGL() && !new URLSearchParams(window.location.search).has("no3d"), [])
     const stageRef = useRef<HTMLDivElement>(null)
     const cameraRef = useRef<THREE.Camera | null>(null)
@@ -385,7 +387,7 @@ export function MotorStage({ state }: StageProps) {
 
     return (
         <div ref={stageRef} className="motor3d-layer">
-            <Motor3DBoundary state={state}>
+            <Motor3DBoundary state={state} onFallback={onFallback}>
                 <Canvas
                     className="motor3d-canvas"
                     style={{ pointerEvents: "none" }}

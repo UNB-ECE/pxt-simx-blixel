@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from "react"
+import { useEffect, useMemo, useState } from "react"
 import { BoardScene } from "./BoardScene"
 import { MotorStage } from "./MotorStage"
 import { supportsWebGL } from "./motor3d/webgl"
@@ -17,10 +17,11 @@ export function App() {
     const state = useSimxMessages()
     const { matrix, press, shake, shakeAvailable, abAvailable } = useMicrobitMirror()
     const showGrid = new URLSearchParams(window.location.search).has("grid")
+    const [motor3dFailed, setMotor3dFailed] = useState(false)
     const showFlatMotors = useMemo(
         () => !supportsWebGL() || new URLSearchParams(window.location.search).has("no3d"),
         [],
-    )
+    ) || motor3dFailed
 
     useEffect(() => {
         notifyHost("simx-ready")
@@ -45,7 +46,7 @@ export function App() {
                     abAvailable={abAvailable}
                     showFlatMotors={showFlatMotors}
                 />
-                <MotorStage state={state} />
+                <MotorStage state={state} onFallback={() => setMotor3dFailed(true)} />
             </div>
             <span className="sr-only" aria-live="polite">
                 {STATUS_LABEL[state.status]}

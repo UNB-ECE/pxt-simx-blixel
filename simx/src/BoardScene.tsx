@@ -1,5 +1,5 @@
 import { BoardArt } from "./BoardArt"
-import { useState } from "react"
+import { useRef, useState } from "react"
 import { BLIXELS, BUTTONS, CONTROLS, MATRIX, MOTORS, UNSUPPORTED, VIEWBOX } from "./layout"
 import type { MicrobitButton } from "./useMicrobitMirror"
 import type { Point } from "./layout"
@@ -39,7 +39,10 @@ function BoardButton({
     onButton: (button: MicrobitButton, down: boolean) => void
 }) {
     const [pressed, setPressed] = useState(false)
+    const pressedRef = useRef(false)
     const set = (down: boolean) => {
+        if (down === pressedRef.current) return
+        pressedRef.current = down
         setPressed(down)
         onButton(button, down)
     }
@@ -55,7 +58,7 @@ function BoardButton({
                 set(true)
             }}
             onPointerUp={() => set(false)}
-            onPointerLeave={() => set(false)}
+            onPointerLeave={() => { if (pressedRef.current) set(false) }}
             onPointerCancel={() => set(false)}
             onKeyDown={event => {
                 if (event.key === "Enter" || event.key === " ") {
@@ -94,9 +97,12 @@ function ABControl({
     onButton: (button: MicrobitButton, down: boolean) => void
 }) {
     const [pressed, setPressed] = useState(false)
+    const pressedRef = useRef(false)
     const press = (down: boolean) => {
+        if (!available || down === pressedRef.current) return
+        pressedRef.current = down
         setPressed(down)
-        if (available) onButton("A+B", down)
+        onButton("A+B", down)
     }
     return (
         <g
@@ -110,12 +116,12 @@ function ABControl({
                 press(true)
             }}
             onPointerUp={() => press(false)}
-            onPointerLeave={() => pressed && press(false)}
-            onPointerCancel={() => pressed && press(false)}
+            onPointerLeave={() => { if (pressedRef.current) press(false) }}
+            onPointerCancel={() => press(false)}
             onKeyDown={event => {
                 if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault()
-                    if (!pressed) press(true)
+                    if (available && !pressedRef.current) press(true)
                 }
             }}
             onKeyUp={event => {
@@ -173,12 +179,18 @@ function ShakeControl({
     onShake: () => void
 }) {
     const [pressed, setPressed] = useState(false)
+    const pressedRef = useRef(false)
     const release = () => {
-        if (!pressed) return
+        if (!pressedRef.current) return
+        pressedRef.current = false
         setPressed(false)
         if (available) onShake()
     }
-    const down = () => setPressed(true)
+    const down = () => {
+        if (!available) return
+        pressedRef.current = true
+        setPressed(true)
+    }
     return (
         <g
             role="button"
@@ -191,8 +203,8 @@ function ShakeControl({
                 down()
             }}
             onPointerUp={release}
-            onPointerLeave={() => setPressed(false)}
-            onPointerCancel={() => setPressed(false)}
+            onPointerLeave={() => { pressedRef.current = false; setPressed(false) }}
+            onPointerCancel={() => { pressedRef.current = false; setPressed(false) }}
             onKeyDown={event => {
                 if (event.key === "Enter" || event.key === " ") {
                     event.preventDefault()
@@ -242,7 +254,7 @@ function CalibrationGrid() {
         const y = (height * i) / 10
         lines.push(
             <line key={`v${i}`} x1={x} y1={0} x2={x} y2={height} />,
-            <line key={`h${i}`} x1={0} y1={y} x2={width} y2={height} />,
+            <line key={`h${i}`} x1={0} y1={y} x2={width} y2={y} />,
         )
     }
     return <g className="calibration-grid">{lines}</g>
@@ -344,7 +356,7 @@ export function BoardScene({
             className="board-scene"
             viewBox={`0 0 ${width} ${height}`}
             preserveAspectRatio="xMidYMid meet"
-            role="img"
+            role="group"
             aria-label="UNB Dev Board, showing the five BLiXel LEDs and the motors"
         >
             <defs>
