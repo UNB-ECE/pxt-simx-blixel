@@ -366,18 +366,6 @@ export function MotorStage({ state, onFallback }: StageProps) {
         }
     }, [boardPlane, raycaster, supported])
 
-    const reset = () => {
-        setPositions({
-            left: { ...DEFAULT_MOTOR_POSITIONS.left },
-            right: { ...DEFAULT_MOTOR_POSITIONS.right },
-        })
-        viewRef.current = { ...DEFAULT_VIEW, target: { ...DEFAULT_VIEW.target } }
-    }
-
-    const zoomBy = (factor: number) => {
-        viewRef.current.zoom = Math.max(0.45, Math.min(2.4, viewRef.current.zoom * factor))
-    }
-
     const inspect = (side: MotorSide) => {
         const position = positionsRef.current[side]
         viewRef.current.target = { x: position.x, y: position.y, z: 0 }
@@ -405,9 +393,6 @@ export function MotorStage({ state, onFallback }: StageProps) {
                 </Canvas>
             </Motor3DBoundary>
             <div className="motor3d-toolbar" role="toolbar" aria-label="3D motor view controls">
-                <button type="button" onClick={reset}>Reset view</button>
-                <button type="button" onClick={() => zoomBy(0.8)} aria-label="Zoom in">Zoom +</button>
-                <button type="button" onClick={() => zoomBy(1.25)} aria-label="Zoom out">Zoom −</button>
                 <button type="button" onClick={() => inspect("left")}>Inspect Motor 1</button>
                 <button type="button" onClick={() => inspect("right")}>Inspect Motor 2</button>
                 <span className="motor3d-note">3D motors: commanded state · approximate geometry</span>

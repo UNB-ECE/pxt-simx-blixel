@@ -326,7 +326,7 @@ async function main() {
         const canvas = await panel.evaluate(() => Boolean(document.querySelector(".motor3d-canvas")))
         assert.ok(canvas, "3D motor canvas missing")
         const toolbar = await panel.evaluate(() => [...document.querySelectorAll(".motor3d-toolbar button")].map(b => b.textContent))
-        assert.deepEqual(toolbar, ["Reset view", "Zoom +", "Zoom −", "Inspect Motor 1", "Inspect Motor 2"])
+        assert.deepEqual(toolbar, ["Inspect Motor 1", "Inspect Motor 2"])
         const before = await page.screenshot({ encoding: "base64" })
         await new Promise(resolve => setTimeout(resolve, 500))
         const moving = await page.screenshot({ encoding: "base64" })
@@ -340,11 +340,25 @@ async function main() {
         const stoppedB = await page.screenshot({ encoding: "base64" })
         assert.equal(stoppedA, stoppedB, "3D wheels kept rotating after stop")
 
-        // Orbit by dragging empty scene space, then verify reset restores the
-        // board-fitted scene (clip excludes the toolbar to avoid hover noise).
+        // Drag a motor, inspect it, then orbit the camera by dragging empty
+        // scene space (no reset/zoom toolbar buttons remain).
         const sceneClip = { x: 0, y: 0, width: 480, height: 860 }
         await page.mouse.move(10, 10)
-        const baseline = await page.screenshot({ encoding: "base64", clip: sceneClip })
+        const beforeDrag = await page.screenshot({ encoding: "base64", clip: sceneClip })
+        await page.mouse.move(138, 849)
+        await page.mouse.down()
+        await page.mouse.move(240, 800, { steps: 8 })
+        await page.mouse.up()
+        await new Promise(resolve => setTimeout(resolve, 250))
+        await page.mouse.move(10, 10)
+        const dragged = await page.screenshot({ encoding: "base64" })
+        assert.notEqual(dragged, stoppedA, "dragging the motor did not move it")
+        await page.screenshot({ path: path.join(EVIDENCE, "motors3d-dragged.png") })
+        await panel.evaluate(() => [...document.querySelectorAll(".motor3d-toolbar button")].find(b => b.textContent === "Inspect Motor 1").click())
+        await new Promise(resolve => setTimeout(resolve, 250))
+        await page.mouse.move(10, 10)
+        const inspected = await page.screenshot({ encoding: "base64", clip: sceneClip })
+        assert.notEqual(inspected, beforeDrag, "inspect control did not change the view")
         await page.mouse.move(430, 760)
         await page.mouse.down()
         await page.mouse.move(390, 700, { steps: 6 })
@@ -352,29 +366,8 @@ async function main() {
         await new Promise(resolve => setTimeout(resolve, 250))
         await page.mouse.move(10, 10)
         const orbited = await page.screenshot({ encoding: "base64", clip: sceneClip })
-        assert.notEqual(orbited, baseline, "empty-area drag did not orbit the 3D camera")
-        await panel.evaluate(() => [...document.querySelectorAll(".motor3d-toolbar button")].find(b => b.textContent === "Reset view").click())
-        await new Promise(resolve => setTimeout(resolve, 300))
-        await page.mouse.move(10, 10)
-        const reset = await page.screenshot({ encoding: "base64", clip: sceneClip })
-        assert.notEqual(reset, orbited, "Reset view did not change the orbited scene")
-
-        // Drag a motor, inspect and reset controls change the scene.
-        await page.mouse.move(138, 849)
-        await page.mouse.down()
-        await page.mouse.move(240, 800, { steps: 8 })
-        await page.mouse.up()
-        await new Promise(resolve => setTimeout(resolve, 250))
-        const dragged = await page.screenshot({ encoding: "base64" })
-        assert.notEqual(dragged, stoppedA, "dragging the motor did not move it")
-        await page.screenshot({ path: path.join(EVIDENCE, "motors3d-dragged.png") })
-        await panel.evaluate(() => [...document.querySelectorAll(".motor3d-toolbar button")].find(b => b.textContent === "Inspect Motor 1").click())
-        await new Promise(resolve => setTimeout(resolve, 250))
-        const inspected = await page.screenshot({ encoding: "base64" })
-        assert.notEqual(inspected, dragged, "inspect control did not change the view")
-        await panel.evaluate(() => [...document.querySelectorAll(".motor3d-toolbar button")].find(b => b.textContent === "Reset view").click())
-        await new Promise(resolve => setTimeout(resolve, 250))
-        checks.push("3D motor animation/halt/drag/inspect/reset PASS")
+        assert.notEqual(orbited, inspected, "empty-area drag did not orbit the 3D camera")
+        checks.push("3D motor animation/halt/drag/inspect/orbit PASS")
 
         // Cross-aspect responsive checks: portrait scene framing is shared by
         // SVG and 3D canvas, no overflow at desktop/mobile sizes.
