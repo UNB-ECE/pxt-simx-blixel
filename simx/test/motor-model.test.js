@@ -6,15 +6,13 @@ import { fileURLToPath } from "node:url"
 
 import {
     BASE_ANGULAR_SPEED,
-    BOARD_WORLD,
     SCENE_WORLD,
     DEFAULT_VIEW_TARGET,
     DEFAULT_MOTOR_POSITIONS,
     MOTOR_CHANNELS,
     MOTOR_POSITION_BOUNDS,
+    MOTOR_TERMINALS,
     advanceWheelAngle,
-    boardPointToWorld,
-    boardTerminalFor,
     channelForSide,
     clampMotorPosition,
     isMotorDriven,
@@ -42,30 +40,21 @@ test("channel mapping assigns left/right to distinct wired motor channels", () =
     assert.deepEqual(Object.keys(DEFAULT_MOTOR_POSITIONS).sort(), ["left", "right"])
 })
 
-test("rotated portrait board and motor deck project onto the 3D scene plane", () => {
-    assert.ok(BOARD_WORLD.width < BOARD_WORLD.height, "board is portrait")
-    assert.ok(BOARD_WORLD.height === 10)
-    assert.ok(SCENE_WORLD.height > BOARD_WORLD.height, "scene adds a motor deck below the board")
-    assert.ok(DEFAULT_VIEW_TARGET.y < 0, "camera target includes the bottom motor deck")
-    const center = boardPointToWorld({ x: 0.5, y: 0.5 })
-    assert.deepEqual(center, { x: 0, y: 0 })
-    // Original top-left rotates 90 degrees counter-clockwise to bottom-left.
-    const topLeft = boardPointToWorld({ x: 0, y: 0 })
-    assert.ok(topLeft.x < 0 && topLeft.y < -4)
-    const terminals = {
-        left: { x: 0.06387, y: 0.64658 },
-        right: { x: 0.06387, y: 0.90137 },
-    }
-    const left = boardTerminalFor("left", terminals)
-    const right = boardTerminalFor("right", terminals)
-    assert.ok(left.x < right.x, "motor 1/left terminal is left of motor 2/right on the bottom edge")
-    assert.ok(left.y < -4 && right.y < -4, "terminals sit on the rotated bottom edge")
-    assert.ok(DEFAULT_MOTOR_POSITIONS.left.y < -5 && DEFAULT_MOTOR_POSITIONS.right.y < -5,
-        "default 3D motors render in the deck outside the board image")
+test("standalone TT motor panel has its own scene, defaults and terminals", () => {
+    assert.ok(SCENE_WORLD.width > SCENE_WORLD.height, "TT motor panel is landscape")
+    assert.equal(SCENE_WORLD.height, 3.8)
+    assert.deepEqual(DEFAULT_VIEW_TARGET, { x: 0, y: 0, z: 0 })
+    assert.ok(DEFAULT_MOTOR_POSITIONS.left.x < 0 && DEFAULT_MOTOR_POSITIONS.right.x > 0)
+    assert.equal(DEFAULT_MOTOR_POSITIONS.left.y, -0.15)
+    assert.equal(DEFAULT_MOTOR_POSITIONS.right.y, -0.15)
+    assert.ok(MOTOR_TERMINALS.left.y > 1 && MOTOR_TERMINALS.right.y > 1)
+    assert.ok(MOTOR_TERMINALS.left.x < MOTOR_TERMINALS.right.x)
+    assert.ok(MOTOR_POSITION_BOUNDS.minX <= DEFAULT_MOTOR_POSITIONS.left.x - 0.35)
+    assert.ok(MOTOR_POSITION_BOUNDS.maxY > DEFAULT_MOTOR_POSITIONS.right.y)
 })
 
 test("wire anchors stay attached to the mapped motor body", () => {
-    const position = { x: -1.3, y: -5.85 }
+    const position = { x: -1.35, y: -0.15 }
     const anchor = motorWireAnchor(position)
     assert.equal(anchor.x, position.x - 0.35)
     assert.equal(anchor.y, position.y + 0.13)
@@ -113,7 +102,7 @@ test("direction changes reverse from the current angle without stale state", () 
     assert.ok(restarted > backward)
 })
 
-test("motor positions clamp to the interactive board bounds", () => {
+test("motor positions clamp to the interactive TT panel bounds", () => {
     assert.deepEqual(clampMotorPosition({ x: -99, y: 99 }), {
         x: MOTOR_POSITION_BOUNDS.minX,
         y: MOTOR_POSITION_BOUNDS.maxY,

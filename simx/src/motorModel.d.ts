@@ -17,6 +17,7 @@ export interface MotorLike {
 export const BOARD_WORLD: { width: number; height: number; aspect: number }
 export const SCENE_WORLD: { width: number; height: number; aspect: number }
 export const DEFAULT_VIEW_TARGET: { x: number; y: number; z: number }
+export const MOTOR_TERMINALS: Record<"left" | "right", MotorPosition>
 export const MOTOR_CHANNELS: Record<"left" | "right", MotorChannel>
 export const DEFAULT_MOTOR_POSITIONS: Record<"left" | "right", MotorPosition>
 export const MOTOR_POSITION_BOUNDS: { minX: number; maxX: number; minY: number; maxY: number }

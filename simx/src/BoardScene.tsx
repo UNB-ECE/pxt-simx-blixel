@@ -1,10 +1,9 @@
 import { BoardArt } from "./BoardArt"
 import { useEffect, useRef, useState } from "react"
-import { BLIXELS, BUTTONS, CONTROLS, MATRIX, MOTORS, PORTRAIT_VIEWBOX, SCENE_VIEWBOX, VIEWBOX } from "./layout"
+import { BLIXELS, BUTTONS, CONTROLS, MATRIX, PORTRAIT_VIEWBOX, VIEWBOX } from "./layout"
 import type { MicrobitButton } from "./useMicrobitMirror"
-import type { Point } from "./layout"
 import { pixelCss } from "./protocol.js"
-import type { MotorState, SimxState } from "./protocol.js"
+import type { SimxState } from "./protocol.js"
 
 /** Inputs supplied by the app shell and the simx protocol hook. */
 interface Props {
@@ -15,7 +14,6 @@ interface Props {
     onShake: () => void
     shakeAvailable: boolean
     abAvailable: boolean
-    showFlatMotors?: boolean
 }
 
 /**
@@ -271,81 +269,10 @@ function CalibrationGrid() {
     return <g className="calibration-grid">{lines}</g>
 }
 
-/** Inputs for one motor-channel indicator. */
-interface MotorProps {
-    label: string
-    position: Point
-    motor: MotorState
-    enabled: boolean
-}
-
 /**
- * Draws the commanded state of one motor channel as a wheel: the ring shows
- * speed, the spokes spin with direction, and the marker reports forward,
- * backward or brake. It is an indicator, not a physical simulation.
- */
-function MotorIndicator({ label, position, motor, enabled }: MotorProps) {
-    const x = position.x * VIEWBOX.width
-    const y = position.y * VIEWBOX.height
-    const speed = Math.max(0, Math.min(100, motor.speed))
-    const moving = enabled && motor.direction !== "brake" && speed > 0
-    const duration = moving ? Math.max(0.35, 2.4 - (speed / 100) * 2.05) : 1
-    const spokesStyle = {
-        animationName: moving ? "wheel-spin" : "none",
-        animationDuration: `${duration}s`,
-        animationDirection: motor.direction === "backward" ? "reverse" : "normal",
-    }
-    const direction = motor.direction === "forward"
-        ? <polygon points="35,-8 35,8 50,0" className="motor-direction" />
-        : motor.direction === "backward"
-            ? <polygon points="50,-8 50,8 35,0" className="motor-direction" />
-            : <rect x={35} y={-6} width={12} height={12} rx={2} className="motor-brake" />
-
-    return (
-        <g
-            className={enabled ? "motor" : "motor motor-off"}
-            transform={`translate(${x} ${y})`}
-        >
-            <title>
-                {label} motor: {enabled ? "enabled" : "disabled"},{" "}
-                {motor.direction} at {motor.speed}%
-            </title>
-            <circle r={31} className="motor-speed-track" />
-            <circle
-                r={31}
-                pathLength={100}
-                className="motor-speed-ring"
-                strokeDasharray={`${speed} 100`}
-                transform="rotate(-90)"
-            />
-            <circle r={26} className="motor-tire" />
-            <circle r={20} className="motor-rim" />
-            <g className="motor-spokes" style={spokesStyle}>
-                {[0, 45, 90, 135].map(angle => (
-                    <line
-                        key={angle}
-                        x1={-17}
-                        y1={0}
-                        x2={17}
-                        y2={0}
-                        transform={`rotate(${angle})`}
-                        className="motor-spoke"
-                    />
-                ))}
-            </g>
-            <circle r={5} className="motor-hub" />
-            {direction}
-        </g>
-    )
-}
-
-/**
- * Renders the vertical board scene (rotated 90 degrees counter-clockwise),
- * mirrored micro:bit display, colored A/B controls, BLiXel LEDs, white
- * top-left SHAKE/A+B controls and the flat fallback motor indicators.
- *
- * The 3D TT motor canvas is a sibling overlay in MotorStage so the motors sit
- * in the deck below the board image instead of over the artwork.
+ * Renders the vertical DevBoard panel (board rotated 90 degrees
+ * counter-clockwise), mirrored display, colored A/B controls, BLiXel LEDs and
+ * white top-left SHAKE/A+B controls. TT Motors live in their own panel.
  */
 export function BoardScene({
     state,
@@ -355,42 +282,40 @@ export function BoardScene({
     onShake,
     shakeAvailable,
     abAvailable,
-    showFlatMotors = true,
 }: Props) {
     const { width, height } = VIEWBOX
     const ledWidth = MATRIX.width * width
     const ledHeight = MATRIX.height * height
     const portrait = PORTRAIT_VIEWBOX
-    const scene = SCENE_VIEWBOX
     const shakeRef = useRef<SVGGElement>(null)
     const shakeTimer = useRef<number | undefined>(undefined)
 
     useEffect(() => () => window.clearTimeout(shakeTimer.current), [])
 
     const triggerShake = () => {
-        // Animate the shared scene wrapper so the SVG board, 3D motor/wire
-        // canvas and overlays move together in screen space.
-        const target = shakeRef.current?.closest(".scene-wrap")
-        if (target) {
-            target.classList.remove("is-shaking")
-            void target.getBoundingClientRect()
-            target.classList.add("is-shaking")
-            window.clearTimeout(shakeTimer.current)
-            shakeTimer.current = window.setTimeout(
-                () => target.classList.remove("is-shaking"),
-                600,
-            )
-        }
+        // Shake both separated simulator panels together in screen space.
+        const root = shakeRef.current?.closest(".panel")
+        const panels = root ? Array.from(root.querySelectorAll(".simulator-panel")) : []
+        panels.forEach(panel => {
+            panel.classList.remove("is-shaking")
+            void panel.getBoundingClientRect()
+            panel.classList.add("is-shaking")
+        })
+        window.clearTimeout(shakeTimer.current)
+        shakeTimer.current = window.setTimeout(
+            () => panels.forEach(panel => panel.classList.remove("is-shaking")),
+            600,
+        )
         onShake()
     }
 
     return (
         <svg
             className="board-scene"
-            viewBox={`0 0 ${scene.width} ${scene.height}`}
+            viewBox={`0 0 ${portrait.width} ${portrait.height}`}
             preserveAspectRatio="xMidYMid meet"
             role="group"
-            aria-label="UNB Dev Board, showing the five BLiXel LEDs and the motors"
+            aria-label="UNB Dev Board, showing the five BLiXel LEDs and controls"
         >
             <desc>
                 Not simulated: ESP32, micro:bit module, OLED, mikroBUS A/B, CAN, and servos.
@@ -506,22 +431,6 @@ export function BoardScene({
                         )
                     })}
 
-                    {showFlatMotors && (
-                        <>
-                            <MotorIndicator
-                                label="L"
-                                position={MOTORS.left}
-                                motor={state.motors.left}
-                                enabled={state.motors.enabled}
-                            />
-                            <MotorIndicator
-                                label="R"
-                                position={MOTORS.right}
-                                motor={state.motors.right}
-                                enabled={state.motors.enabled}
-                            />
-                        </>
-                    )}
                 </g>
             </g>
 

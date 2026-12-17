@@ -14,13 +14,6 @@ export const VIEWBOX = { width: 1000, height: 613.445 }
 // counter-clockwise, so the rendered scene viewBox swaps width and height.
 export const PORTRAIT_VIEWBOX = { width: VIEWBOX.height, height: VIEWBOX.width }
 
-// Full portrait scene viewBox including the bottom deck reserved for 3D TT
-// motors (118% of board height). SVG and Three.js camera share this framing so
-// wires and board overlays align at every responsive/fullscreen aspect ratio.
-export const SCENE_VIEWBOX = {
-    width: PORTRAIT_VIEWBOX.width,
-    height: PORTRAIT_VIEWBOX.height * 1.18,
-}
 
 export interface Point {
     x: number
@@ -43,8 +36,8 @@ export const BLIXELS: Point[] = [
     { x: 0.51597, y: 0.48356 },
 ]
 
-// Motor terminal pairs on the left edge. The V4 artwork labels them Motor 1
-// and Motor 2; the panel maps those to the left and right channels.
+// Motor terminal pairs on the left edge of the artwork. Retained as board
+// reference data; the separated TT Motor panel uses its own terminal anchors.
 export const MOTORS: Record<"left" | "right", Point> = {
     left: { x: 0.06387, y: 0.64658 },
     right: { x: 0.06387, y: 0.90137 },

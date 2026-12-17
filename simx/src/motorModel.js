@@ -11,12 +11,18 @@ export const BOARD_WORLD = {
     height: 10,
     aspect: 1 / ORIGINAL_ASPECT,
 }
+// Standalone TT motor panel world (two motors side by side with terminal
+// stubs at the top), separate from the DevBoard panel.
 export const SCENE_WORLD = {
     width: BOARD_WORLD.width,
-    height: 11.8,
-    aspect: BOARD_WORLD.width / 11.8,
+    height: 3.8,
+    aspect: BOARD_WORLD.width / 3.8,
 }
-export const DEFAULT_VIEW_TARGET = { x: 0, y: -0.9, z: 0 }
+export const DEFAULT_VIEW_TARGET = { x: 0, y: 0, z: 0 }
+export const MOTOR_TERMINALS = {
+    left: { x: -1.35, y: 1.35 },
+    right: { x: 1.35, y: 1.35 },
+}
 
 export const MOTOR_CHANNELS = {
     left: {
@@ -31,19 +37,18 @@ export const MOTOR_CHANNELS = {
     },
 }
 
-// Starting positions in the deck below the rotated board image (board bottom
-// edge is y = -5; the deck extends to y = -6.8 in scene-world units).
+// Starting positions in the standalone TT motor panel.
 export const DEFAULT_MOTOR_POSITIONS = {
-    left: { x: -1.3, y: -5.85 },
-    right: { x: 1.4, y: -5.85 },
+    left: { x: -1.35, y: -0.15 },
+    right: { x: 1.35, y: -0.15 },
 }
 
-// Keep a dragged assembly reachable in the portrait scene.
+// Keep a dragged assembly reachable in the TT motor panel.
 export const MOTOR_POSITION_BOUNDS = {
-    minX: -2.65,
-    maxX: 2.65,
-    minY: -6.4,
-    maxY: 4.5,
+    minX: -2.5,
+    maxX: 2.5,
+    minY: -1.35,
+    maxY: 1.15,
 }
 
 export const BASE_ANGULAR_SPEED = Math.PI * 3

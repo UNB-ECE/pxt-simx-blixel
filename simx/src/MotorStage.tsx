@@ -4,14 +4,13 @@ import * as THREE from "three"
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js"
 import motorModelUrl from "./assets/models/tt-motor-3d.glb"
 import wheelModelUrl from "./assets/models/tt-wheel-3d.glb"
-import { MOTORS } from "./layout"
 import {
     SCENE_WORLD,
     DEFAULT_VIEW_TARGET,
     DEFAULT_MOTOR_POSITIONS,
     MOTOR_CHANNELS,
+    MOTOR_TERMINALS,
     advanceWheelAngle,
-    boardPointToWorld,
     clampMotorPosition,
     motorWireAnchor,
 } from "./motorModel.js"
@@ -150,10 +149,7 @@ function SceneContents({
         // keep the context alive while this component is mounted
         return () => { void gl }
     }, [camera, gl, onReady])
-    const terminals = useMemo(() => ({
-        left: boardPointToWorld(MOTORS.left),
-        right: boardPointToWorld(MOTORS.right),
-    }), [])
+    const terminals = MOTOR_TERMINALS
 
     return (
         <>
@@ -177,6 +173,10 @@ function SceneContents({
                             motorRoot={motorGltf.scene}
                             wheelRoot={wheelGltf.scene}
                         />
+                        <mesh position={[terminal.x, terminal.y, 0.01]}>
+                            <boxGeometry args={[0.18, 0.1, 0.06]} />
+                            <meshStandardMaterial color={channel.wireColor} />
+                        </mesh>
                         <Wire
                             from={[terminal.x, terminal.y, 0.03]}
                             to={[anchor.x, anchor.y, anchor.z]}
@@ -238,9 +238,9 @@ const DEFAULT_VIEW: ViewState = {
 }
 
 /**
- * Hybrid 3D motor layer over the SVG board. Users drag a motor to reposition
- * it around the board, drag empty space to orbit/zoom the camera, or focus a
- * motor for 360-degree inspection. Wheel rotation comes only from Simx state.
+ * Standalone TT Motor panel layer. Users drag a motor to reposition it, drag
+ * empty space to orbit and use wheel zoom; no toolbar buttons are rendered.
+ * Wheel rotation comes only from Simx state.
  */
 export function MotorStage({ state, onFallback }: StageProps) {
     const supported = useMemo(() => supportsWebGL() && !new URLSearchParams(window.location.search).has("no3d"), [])
@@ -366,24 +366,6 @@ export function MotorStage({ state, onFallback }: StageProps) {
         }
     }, [boardPlane, raycaster, supported])
 
-    const reset = () => {
-        setPositions({
-            left: { ...DEFAULT_MOTOR_POSITIONS.left },
-            right: { ...DEFAULT_MOTOR_POSITIONS.right },
-        })
-        viewRef.current = { ...DEFAULT_VIEW, target: { ...DEFAULT_VIEW.target } }
-    }
-
-    const zoomBy = (factor: number) => {
-        viewRef.current.zoom = Math.max(0.45, Math.min(2.4, viewRef.current.zoom * factor))
-    }
-
-    const inspect = (side: MotorSide) => {
-        const position = positionsRef.current[side]
-        viewRef.current.target = { x: position.x, y: position.y, z: 0 }
-        viewRef.current.zoom = Math.min(viewRef.current.zoom, 0.62)
-    }
-
     if (!supported) return <MotorFallback state={state} />
 
     return (
@@ -394,7 +376,7 @@ export function MotorStage({ state, onFallback }: StageProps) {
                     style={{ pointerEvents: "none" }}
                     dpr={[1, 2]}
                     gl={{ alpha: true, antialias: true }}
-                    camera={{ fov: 35, near: 0.1, far: 100, position: [0, DEFAULT_VIEW_TARGET.y, 18.7] }}
+                    camera={{ fov: 35, near: 0.1, far: 100, position: [0, DEFAULT_VIEW_TARGET.y, 6.03] }}
                 >
                     <SceneContents
                         state={state}
@@ -404,14 +386,7 @@ export function MotorStage({ state, onFallback }: StageProps) {
                     />
                 </Canvas>
             </Motor3DBoundary>
-            <div className="motor3d-toolbar" role="toolbar" aria-label="3D motor view controls">
-                <button type="button" onClick={reset}>Reset view</button>
-                <button type="button" onClick={() => zoomBy(0.8)} aria-label="Zoom in">Zoom +</button>
-                <button type="button" onClick={() => zoomBy(1.25)} aria-label="Zoom out">Zoom −</button>
-                <button type="button" onClick={() => inspect("left")}>Inspect Motor 1</button>
-                <button type="button" onClick={() => inspect("right")}>Inspect Motor 2</button>
-                <span className="motor3d-note">3D motors: commanded state · approximate geometry</span>
-            </div>
+            <span className="motor3d-note">TT motors: commanded state · approximate geometry</span>
         </div>
     )
 }
