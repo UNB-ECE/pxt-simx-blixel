@@ -155,10 +155,15 @@ async function main() {
             const a = document.querySelector('[aria-label="Press A button"] .board-button-visible')
             const b = document.querySelector('[aria-label="Press B button"] .board-button-visible')
             const surface = document.querySelector(".scene-control-surface")
+            const boardPanel = document.querySelector(".board-panel")?.getBoundingClientRect()
+            const motorPanel = document.querySelector(".motor-panel")?.getBoundingClientRect()
+            const canvas = document.querySelector(".motor-panel canvas")?.getBoundingClientRect()
             return {
                 panelBackground: style(".panel").backgroundColor,
-                sceneBackground: style(".scene-wrap").backgroundColor,
+                boardPanelBackground: style(".board-panel").backgroundColor,
+                motorPanelBackground: style(".motor-panel").backgroundColor,
                 unsupportedCount: document.querySelectorAll(".unsupported").length,
+                toolbarElements: document.querySelectorAll(".motor3d-toolbar, .motor3d-toolbar button, button").length,
                 viewBox: board.getAttribute("viewBox"),
                 transform: board.querySelector("g[transform]")?.getAttribute("transform"),
                 controls,
@@ -167,13 +172,23 @@ async function main() {
                 bFill: b ? getComputedStyle(b).fill : null,
                 aText: document.querySelector('[aria-label="Press A button"]')?.textContent?.trim(),
                 bText: document.querySelector('[aria-label="Press B button"]')?.textContent?.trim(),
+                boardPanel: boardPanel ? { x: boardPanel.x, y: boardPanel.y, width: boardPanel.width, height: boardPanel.height, right: boardPanel.right, bottom: boardPanel.bottom } : null,
+                motorPanel: motorPanel ? { x: motorPanel.x, y: motorPanel.y, width: motorPanel.width, height: motorPanel.height, right: motorPanel.right, bottom: motorPanel.bottom } : null,
+                canvasInsideMotorPanel: Boolean(canvas && motorPanel && canvas.left >= motorPanel.left - 1 && canvas.top >= motorPanel.top - 1 && canvas.right <= motorPanel.right + 1 && canvas.bottom <= motorPanel.bottom + 1),
+                canvas: Boolean(canvas),
             }
         })
         assert.equal(presentation.panelBackground, "rgb(255, 255, 255)")
-        assert.equal(presentation.sceneBackground, "rgb(255, 255, 255)")
+        assert.equal(presentation.boardPanelBackground, "rgb(255, 255, 255)")
+        assert.equal(presentation.motorPanelBackground, "rgb(255, 255, 255)")
         assert.equal(presentation.unsupportedCount, 0, "dashed unsupported overlays remain")
-        assert.equal(presentation.viewBox, "0 0 613.445 1180")
+        assert.equal(presentation.toolbarElements, 0, "3D view control buttons remain")
+        assert.equal(presentation.viewBox, "0 0 613.445 1000")
         assert.match(presentation.transform, /rotate\(-90\)/)
+        assert.ok(presentation.boardPanel && presentation.motorPanel, "two simulator panels missing")
+        assert.ok(presentation.boardPanel.bottom <= presentation.motorPanel.y, "panels are not separate/stacked")
+        assert.equal(presentation.canvasInsideMotorPanel, true, "3D canvas is not inside the TT motor panel")
+        assert.equal(presentation.canvas, true)
         assert.equal(presentation.surfaceFill, "rgb(255, 255, 255)", "controls are not white")
         assert.match(presentation.aFill, /rgb\(109, 40, 217\)|rgb\(124, 58, 237\)/, "A button is not purple")
         assert.match(presentation.bFill, /rgb\(21, 128, 61\)|rgb\(22, 163, 74\)/, "B button is not green")
@@ -183,7 +198,7 @@ async function main() {
             assert.ok(control.x < 240 && control.y < 231, `${control.label} is not in the top-left quadrant`)
         }
         await page.screenshot({ path: path.join(EVIDENCE, "presentation-portrait.png") })
-        checks.push("white background, no dashed overlays, portrait board, white top-left controls, purple A/green B PASS")
+        checks.push("white background, no dashed overlays, portrait board, white top-left controls, purple A/green B, separate DevBoard/TT panels, no view buttons PASS")
 
         const setLeds = async opacities => {
             await mock.evaluate(values => {
@@ -256,18 +271,18 @@ async function main() {
         await mock.evaluate(() => { window.__events = [] })
         await clickControl(".scene-control-shake")
         const shakingDuring = await panel.evaluate(() =>
-            document.querySelector(".scene-wrap")?.classList.contains("is-shaking"))
+            document.querySelector(".board-panel")?.classList.contains("is-shaking"))
         assert.equal(shakingDuring, true, "SHAKE did not start board shake animation")
         await new Promise(resolve => setTimeout(resolve, 750))
         const shakingAfter = await panel.evaluate(() =>
-            document.querySelector(".scene-wrap")?.classList.contains("is-shaking"))
+            document.querySelector(".board-panel")?.classList.contains("is-shaking"))
         assert.equal(shakingAfter, false, "board shake animation did not finish")
         await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }])
-        await panel.evaluate(() => document.querySelector(".scene-wrap")?.classList.add("is-shaking"))
+        await panel.evaluate(() => document.querySelector(".board-panel")?.classList.add("is-shaking"))
         const reducedAnimation = await panel.evaluate(() =>
-            getComputedStyle(document.querySelector(".scene-wrap")).animationName)
+            getComputedStyle(document.querySelector(".board-panel")).animationName)
         assert.equal(reducedAnimation, "none", "reduced motion did not disable board shake")
-        await panel.evaluate(() => document.querySelector(".scene-wrap")?.classList.remove("is-shaking"))
+        await panel.evaluate(() => document.querySelector(".board-panel")?.classList.remove("is-shaking"))
         await page.emulateMediaFeatures([])
         await clickControl(".scene-control-ab")
         const firstEvents = await mock.evaluate(() => window.__events)
@@ -325,8 +340,8 @@ async function main() {
         })
         const canvas = await panel.evaluate(() => Boolean(document.querySelector(".motor3d-canvas")))
         assert.ok(canvas, "3D motor canvas missing")
-        const toolbar = await panel.evaluate(() => [...document.querySelectorAll(".motor3d-toolbar button")].map(b => b.textContent))
-        assert.deepEqual(toolbar, ["Inspect Motor 1", "Inspect Motor 2"])
+        const viewButtons = await panel.evaluate(() => document.querySelectorAll(".motor3d-toolbar, .motor3d-toolbar button, button").length)
+        assert.equal(viewButtons, 0, "3D view control buttons were not removed")
         const before = await page.screenshot({ encoding: "base64" })
         await new Promise(resolve => setTimeout(resolve, 500))
         const moving = await page.screenshot({ encoding: "base64" })
@@ -340,34 +355,38 @@ async function main() {
         const stoppedB = await page.screenshot({ encoding: "base64" })
         assert.equal(stoppedA, stoppedB, "3D wheels kept rotating after stop")
 
-        // Drag a motor, inspect it, then orbit the camera by dragging empty
-        // scene space (no reset/zoom toolbar buttons remain).
-        const sceneClip = { x: 0, y: 0, width: 480, height: 860 }
+        // Drag a motor inside the separate TT motor panel, then orbit by
+        // dragging empty panel space (no toolbar buttons remain).
+        const motorRect = await panel.evaluate(() => {
+            const r = document.querySelector(".motor-panel").getBoundingClientRect()
+            return { x: r.x, y: r.y, width: r.width, height: r.height }
+        })
+        const motorScale = Math.min(motorRect.width / 6.13445, motorRect.height / 3.8)
+        const motorStartX = motorRect.x + motorRect.width / 2 - 1.35 * motorScale
+        const motorStartY = motorRect.y + motorRect.height / 2 + 0.15 * motorScale
+        const sceneClip = { x: 0, y: 0, width: 480, height: 924 }
         await page.mouse.move(10, 10)
         const beforeDrag = await page.screenshot({ encoding: "base64", clip: sceneClip })
-        await page.mouse.move(138, 849)
+        await page.mouse.move(motorStartX, motorStartY)
         await page.mouse.down()
-        await page.mouse.move(240, 800, { steps: 8 })
+        await page.mouse.move(motorStartX + 70, motorStartY - 35, { steps: 8 })
         await page.mouse.up()
         await new Promise(resolve => setTimeout(resolve, 250))
         await page.mouse.move(10, 10)
         const dragged = await page.screenshot({ encoding: "base64" })
         assert.notEqual(dragged, stoppedA, "dragging the motor did not move it")
         await page.screenshot({ path: path.join(EVIDENCE, "motors3d-dragged.png") })
-        await panel.evaluate(() => [...document.querySelectorAll(".motor3d-toolbar button")].find(b => b.textContent === "Inspect Motor 1").click())
-        await new Promise(resolve => setTimeout(resolve, 250))
-        await page.mouse.move(10, 10)
-        const inspected = await page.screenshot({ encoding: "base64", clip: sceneClip })
-        assert.notEqual(inspected, beforeDrag, "inspect control did not change the view")
-        await page.mouse.move(430, 760)
+        const orbitStartX = motorRect.x + 20
+        const orbitStartY = motorRect.y + 20
+        await page.mouse.move(orbitStartX, orbitStartY)
         await page.mouse.down()
-        await page.mouse.move(390, 700, { steps: 6 })
+        await page.mouse.move(orbitStartX + 50, orbitStartY + 45, { steps: 6 })
         await page.mouse.up()
         await new Promise(resolve => setTimeout(resolve, 250))
         await page.mouse.move(10, 10)
         const orbited = await page.screenshot({ encoding: "base64", clip: sceneClip })
-        assert.notEqual(orbited, inspected, "empty-area drag did not orbit the 3D camera")
-        checks.push("3D motor animation/halt/drag/inspect/orbit PASS")
+        assert.notEqual(orbited, beforeDrag, "empty-area drag did not orbit the 3D camera")
+        checks.push("3D motor animation/halt/drag/orbit in separate TT panel PASS")
 
         // Cross-aspect responsive checks: portrait scene framing is shared by
         // SVG and 3D canvas, no overflow at desktop/mobile sizes.
@@ -377,18 +396,23 @@ async function main() {
             const layout = await panel.evaluate(() => {
                 const board = document.querySelector(".board-scene")
                 const controls = [...document.querySelectorAll(".scene-control")].map(el => el.getBoundingClientRect())
-                const fallback = document.querySelector(".motor3d-fallback")
+                const boardPanel = document.querySelector(".board-panel")?.getBoundingClientRect()
+                const motorPanel = document.querySelector(".motor-panel")?.getBoundingClientRect()
                 return {
                     overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
                     canvas: Boolean(document.querySelector("canvas")),
                     viewBox: board?.getAttribute("viewBox"),
+                    buttons: document.querySelectorAll("button, .motor3d-toolbar").length,
                     controlsInside: controls.every(rect => rect.left >= 0 && rect.top >= 0 && rect.right <= window.innerWidth && rect.bottom <= window.innerHeight),
-                    fallback: fallback ? fallback.getBoundingClientRect().toJSON() : null,
+                    panelsSeparate: Boolean(boardPanel && motorPanel && boardPanel.bottom <= motorPanel.top),
+                    fallback: document.querySelector(".motor3d-fallback")?.getBoundingClientRect().toJSON() ?? null,
                 }
             })
             assert.equal(layout.overflow, false, `overflow at ${viewport.width}x${viewport.height}`)
             assert.equal(layout.canvas, true)
-            assert.equal(layout.viewBox, "0 0 613.445 1180")
+            assert.equal(layout.viewBox, "0 0 613.445 1000")
+            assert.equal(layout.buttons, 0)
+            assert.equal(layout.panelsSeparate, true)
             assert.equal(layout.controlsInside, true)
         }
         await page.setViewport({ width: 480, height: 924, deviceScaleFactor: 1 })
@@ -405,28 +429,28 @@ async function main() {
         await new Promise(resolve => setTimeout(resolve, 500))
         const fallback = await fallbackPage.evaluate(() => {
             const card = document.querySelector(".motor3d-fallback")?.getBoundingClientRect()
-            const motors = [...document.querySelectorAll(".scene-wrap .motor")].map(el => el.getBoundingClientRect())
+            const motorPanel = document.querySelector(".motor-panel")?.getBoundingClientRect()
+            const boardPanel = document.querySelector(".board-panel")?.getBoundingClientRect()
             const controls = [...document.querySelectorAll(".scene-control")].map(el => el.getBoundingClientRect())
-            const ring = document.querySelector(".motor-speed-ring")
             const overlaps = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom)
             return {
                 fallback: Boolean(card),
                 canvas: Boolean(document.querySelector("canvas")),
-                flatMotors: motors.length,
                 overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+                buttons: document.querySelectorAll("button, .motor3d-toolbar").length,
                 controls: controls.length,
-                ringStroke: ring ? getComputedStyle(ring).stroke : null,
-                cardOverlapsMotor: card ? motors.some(motor => overlaps(card, motor)) : false,
+                panelsSeparate: Boolean(boardPanel && motorPanel && boardPanel.bottom <= motorPanel.top),
+                cardInsideMotorPanel: Boolean(card && motorPanel && card.left >= motorPanel.left - 1 && card.right <= motorPanel.right + 1 && card.top >= motorPanel.top - 1 && card.bottom <= motorPanel.bottom + 1),
                 cardOverlapsControl: card ? controls.some(control => overlaps(card, control)) : false,
             }
         })
         assert.equal(fallback.fallback, true)
         assert.equal(fallback.canvas, false)
-        assert.equal(fallback.flatMotors, 2)
         assert.equal(fallback.overflow, false)
+        assert.equal(fallback.buttons, 0)
         assert.equal(fallback.controls, 2)
-        assert.notEqual(fallback.ringStroke, "none", "flat motor styling was lost")
-        assert.equal(fallback.cardOverlapsMotor, false, "fallback card overlaps flat motor indicators")
+        assert.equal(fallback.panelsSeparate, true)
+        assert.equal(fallback.cardInsideMotorPanel, true, "fallback card is not inside the TT motor panel")
         assert.equal(fallback.cardOverlapsControl, false, "fallback card overlaps scene controls")
         await fallbackPage.screenshot({ path: path.join(EVIDENCE, "motors3d-fallback-mobile.png") })
         checks.push("non-WebGL fallback and mobile layout PASS")
