@@ -208,3 +208,190 @@ test("matrix comparison preserves intermediate brightness updates", () => {
     assert.equal(matrixChanged(low, medium), true)
     assert.equal(matrixChanged(low, low.map(value => value + 0.001)), false)
 })
+
+// Feature #937 presentation-context and fenced-command contracts.
+
+import {
+    applyFencedInnerMessage,
+    applyFencedLifecycle,
+    applyPresentationContext,
+    initialPresentation,
+    parseFencedLifecycle,
+    validateFence,
+    validatePresentationContext,
+} from "../src/protocol.js"
+
+const FRAME = "sim-frame-17"
+const validContext = (overrides = {}) => ({
+    type: "simx-presentation-context",
+    v: 1,
+    channel: CHANNEL,
+    frameId: FRAME,
+    programGeneration: 1,
+    contextSeq: 1,
+    usage: "used",
+    layout: "portrait",
+    runState: "waiting",
+    ...overrides,
+})
+
+test("initial presentation defaults safe, board-only, portrait", () => {
+    assert.deepEqual(initialPresentation(), {
+        active: false,
+        frameId: null,
+        generation: 0,
+        contextSeq: 0,
+        fenceSeq: 0,
+        usage: "unknown",
+        layout: "portrait",
+        runState: "waiting",
+    })
+    assert.deepEqual(initialState().presentation, initialPresentation())
+})
+
+test("valid presentation context is normalized and strict schema is enforced", () => {
+    const context = validatePresentationContext(validContext(), FRAME)
+    assert.deepEqual(context, {
+        frameId: FRAME,
+        generation: 1,
+        contextSeq: 1,
+        usage: "used",
+        layout: "portrait",
+        runState: "waiting",
+    })
+    assert.equal(validatePresentationContext(validContext(), "sim-frame-other"), null)
+    const invalid = [
+        validContext({ v: 2 }),
+        validContext({ type: "other" }),
+        validContext({ channel: "other" }),
+        validContext({ frameId: "" }),
+        validContext({ programGeneration: 0 }),
+        validContext({ programGeneration: 1.5 }),
+        validContext({ contextSeq: -1 }),
+        validContext({ contextSeq: Number.MAX_SAFE_INTEGER + 1 }),
+        validContext({ usage: "maybe" }),
+        validContext({ layout: "sideways" }),
+        validContext({ runState: "paused" }),
+        { ...validContext(), extra: true },
+        { ...validContext(), source: "/path/project.ts" },
+    ]
+    for (const value of invalid) {
+        assert.equal(validatePresentationContext(value, FRAME), null, JSON.stringify(value))
+    }
+    assert.equal(validatePresentationContext(null), null)
+    assert.equal(validatePresentationContext([]), null)
+})
+
+test("context application is idempotent, stale-safe and generation reset", () => {
+    let state = initialState()
+    const c1 = validatePresentationContext(validContext(), FRAME)
+    state = applyPresentationContext(state, c1)
+    state = applyFencedInnerMessage(state, { v: 1, type: "blixel", pixels: [0xff0000, 0, 0, 0, 0], brightness: 50 }, 1)
+    assert.equal(state.presentation.active, true)
+    assert.equal(state.presentation.usage, "used")
+    assert.equal(state.blixel.pixels[0], 0xff0000)
+    assert.equal(state.status, "waiting")
+    // Replay/older contextSeq does not mutate.
+    const same = applyPresentationContext(state, c1)
+    assert.equal(same, state)
+    // Same generation layout toggle keeps commands/output and generation.
+    const c2 = validatePresentationContext(validContext({
+        contextSeq: 2,
+        layout: "landscape",
+        runState: "live",
+    }), FRAME)
+    const landscape = applyPresentationContext(state, c2)
+    assert.equal(landscape.presentation.layout, "landscape")
+    assert.equal(landscape.presentation.generation, 1)
+    assert.equal(landscape.blixel.pixels[0], 0xff0000)
+    assert.equal(landscape.status, "live")
+    // Old generation rejected.
+    const stale = validatePresentationContext(validContext({
+        programGeneration: 1, contextSeq: 3, layout: "portrait",
+    }), FRAME)
+    const cNew = validatePresentationContext(validContext({
+        programGeneration: 2, contextSeq: 1, usage: "unused", runState: "live",
+    }), FRAME)
+    assert.ok(stale && cNew)
+    const reset = applyPresentationContext(applyPresentationContext(landscape, cNew), stale)
+    assert.equal(reset.presentation.generation, 2)
+    assert.equal(reset.presentation.usage, "unused")
+    assert.equal(reset.presentation.fenceSeq, 0)
+    assert.deepEqual(reset.blixel.pixels, [0, 0, 0, 0, 0])
+    // New generation resets transient commands even when runState is live.
+    assert.deepEqual(reset.motors.left, { direction: "brake", speed: 0 })
+})
+
+test("fenced command envelope requires exact schema, frame, generation and monotonic seq", () => {
+    let state = applyPresentationContext(initialState(), validatePresentationContext(validContext(), FRAME))
+    const presentation = state.presentation
+    const fence = {
+        v: 1,
+        channel: CHANNEL,
+        frameId: FRAME,
+        programGeneration: 1,
+        seq: 1,
+        emitterEpoch: "sim-frame-16-1",
+    }
+    assert.equal(validateFence(fence, presentation, FRAME), true)
+    assert.equal(validateFence({ ...fence, seq: 0 }, presentation, FRAME), false)
+    assert.equal(validateFence({ ...fence, seq: -4 }, presentation, FRAME), false)
+    assert.equal(validateFence({ ...fence, seq: 1.5 }, presentation, FRAME), false)
+    assert.equal(validateFence({ ...fence, programGeneration: 2 }, presentation, FRAME), false)
+    assert.equal(validateFence({ ...fence, frameId: "sim-frame-99" }, presentation, FRAME), false)
+    assert.equal(validateFence({ ...fence, channel: "other" }, presentation, FRAME), false)
+    assert.equal(validateFence({ ...fence, v: 2 }, presentation, FRAME), false)
+    assert.equal(validateFence({ ...fence, emitterEpoch: "" }, presentation, FRAME), false)
+    assert.equal(validateFence({ ...fence, extra: 1 }, presentation, FRAME), false)
+    const { emitterEpoch, ...noEpoch } = fence
+    assert.equal(validateFence(noEpoch, presentation, FRAME), false)
+    // After a packet at seq 1, replaying seq 1 is rejected.
+    state = applyFencedInnerMessage(state, { v: 1, type: "motor", motor: "left", direction: "forward", speed: 60 }, 1)
+    assert.equal(state.presentation.fenceSeq, 1)
+    assert.equal(validateFence(fence, state.presentation, FRAME), false)
+    assert.equal(validateFence({ ...fence, seq: 2 }, state.presentation, FRAME), true)
+})
+
+test("fenced lifecycle validates exact schema and halts without erasing eligibility", () => {
+    let state = applyPresentationContext(initialState(), validatePresentationContext(validContext({
+        runState: "live",
+    }), FRAME))
+    state = applyFencedInnerMessage(state, { v: 1, type: "motor-enable", enabled: true }, 1)
+    state = applyFencedInnerMessage(state, { v: 1, type: "motor", motor: "left", direction: "forward", speed: 80 }, 2)
+    assert.equal(state.motors.enabled, true)
+    const lifecycle = {
+        type: "simx-fenced",
+        v: 1,
+        channel: CHANNEL,
+        frameId: FRAME,
+        programGeneration: 1,
+        seq: 3,
+        kind: "stop",
+        payload: null,
+    }
+    const parsed = parseFencedLifecycle(lifecycle, state.presentation, FRAME)
+    assert.deepEqual(parsed, { kind: "stop", seq: 3, generation: 1 })
+    assert.equal(parseFencedLifecycle({ ...lifecycle, payload: {} }, state.presentation, FRAME), null)
+    assert.equal(parseFencedLifecycle({ ...lifecycle, payload: undefined }, state.presentation, FRAME), null)
+    assert.equal(parseFencedLifecycle({ ...lifecycle, kind: "pause" }, state.presentation, FRAME), null)
+    assert.equal(parseFencedLifecycle({ ...lifecycle, seq: 2 }, state.presentation, FRAME), null)
+    assert.equal(parseFencedLifecycle({ ...lifecycle, extra: 1 }, state.presentation, FRAME), null)
+    const stopped = applyFencedLifecycle(state, parsed)
+    assert.equal(stopped.status, "stopped")
+    assert.equal(stopped.presentation.runState, "stopped")
+    assert.equal(stopped.presentation.usage, "used")
+    assert.equal(stopped.motors.enabled, true)
+    assert.deepEqual(stopped.motors.left, { direction: "forward", speed: 80 })
+    assert.equal(stopped.presentation.fenceSeq, 3)
+})
+
+test("fenced inner message preserves run state and advances fence sequence", () => {
+    const state = applyPresentationContext(initialState(), validatePresentationContext(validContext({
+        runState: "live",
+    }), FRAME))
+    const next = applyFencedInnerMessage(state, { v: 1, type: "blixel", pixels: [0x00ff00], brightness: 30 }, 4)
+    assert.equal(next.presentation.fenceSeq, 4)
+    assert.equal(next.status, "live")
+    assert.equal(next.blixel.pixels[0], 0x00ff00)
+    assert.equal(next.blixel.brightness, 30)
+})

@@ -1,5 +1,10 @@
 import { CHANNEL } from "./protocol.js"
 
+/** Current panel iframe id from the URL hash assigned by SimulatorDriver.createFrame. */
+export function readHostFrameId(): string {
+    return window.location.hash.replace(/^#/, "")
+}
+
 /**
  * Posts a lifecycle message to the editor that hosts the simulator panel.
  *
@@ -13,8 +18,26 @@ export function notifyHost(type: "simx-ready" | "simx-unavailable") {
     const params = new URLSearchParams(window.location.search)
     const origin = params.get("parentOrigin") || window.location.origin
     try {
-        window.parent.postMessage({ type, channel: CHANNEL }, origin)
+        window.parent.postMessage(
+            { type, channel: CHANNEL, frameId: readHostFrameId() || undefined },
+            origin,
+        )
     } catch {
         // Cross-origin local dev: the host policy simply stays inactive.
+    }
+}
+
+export function sendPanelAspectRatio(value: number) {
+    if (!window.parent || window.parent === window) return
+    if (!Number.isFinite(value) || value < 0.25 || value > 4) return
+    const params = new URLSearchParams(window.location.search)
+    const origin = params.get("parentOrigin") || window.location.origin
+    try {
+        window.parent.postMessage(
+            { type: "aspectratio", channel: CHANNEL, frameid: readHostFrameId(), value },
+            origin,
+        )
+    } catch {
+        // Cross-origin host: aspect-ratio synchronization is unavailable.
     }
 }

@@ -1,10 +1,10 @@
-// Pure motor-channel and animation rules for the 3D TT motor scene.
+// Pure motor-channel and animation rules for the 2D SVG TT motor scene.
 //
 // Kept dependency-free so the same definitions are unit-tested with
-// `node --test` and imported by the React/Three renderer.
+// `node --test` and imported by the React/SVG scene renderer.
 
 // The board artwork is rotated 90 degrees counter-clockwise (portrait) and a
-// motor deck sits below the board image so the 3D motors render outside it.
+// motor deck sits below the board image so the 2D SVG motors render outside it.
 const ORIGINAL_ASPECT = 1000 / 613.445
 export const BOARD_WORLD = {
     width: 10 / ORIGINAL_ASPECT,

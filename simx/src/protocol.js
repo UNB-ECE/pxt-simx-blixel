@@ -1,4 +1,5 @@
-// Protocol v1 for the UNB Dev Board simulator panel.
+// Protocol v1 for the UNB Dev Board simulator panel, plus the Feature #937
+// presentation-context and fenced-command contracts.
 //
 // This module is dependency-free on purpose: it is plain ESM so the same file
 // can be unit-tested with `node --test` and imported by the React app.
@@ -6,10 +7,27 @@
 export const CHANNEL = "unb-ece/pxt-unbdev-board"
 export const PROTOCOL_VERSION = 1
 export const PIXEL_COUNT = 5
+export const USAGE_VALUES = ["unknown", "unused", "used"]
+export const LAYOUT_VALUES = ["portrait", "landscape"]
+export const RUN_STATE_VALUES = ["waiting", "live", "stopped"]
+export const FENCED_KINDS = ["run", "stop", "killed"]
 
 const DIRECTIONS = ["forward", "backward", "brake"]
 const SIDES = ["left", "right"]
 const MAX_DIAGNOSTICS = 20
+
+export function initialPresentation() {
+    return {
+        active: false,
+        frameId: null,
+        generation: 0,
+        contextSeq: 0,
+        fenceSeq: 0,
+        usage: "unknown",
+        layout: "portrait",
+        runState: "waiting",
+    }
+}
 
 export function initialState() {
     return {
@@ -23,6 +41,7 @@ export function initialState() {
         },
         unsupported: [],
         diagnostics: [],
+        presentation: initialPresentation(),
     }
 }
 
@@ -62,6 +81,12 @@ function withDiagnostic(state, message) {
     }
 }
 
+function statusForRunState(runState) {
+    if (runState === "live") return "live"
+    if (runState === "stopped") return "stopped"
+    return "waiting"
+}
+
 export function parseMessage(text) {
     if (typeof text !== "string" || text.length === 0) return null
     let value
@@ -73,6 +98,82 @@ export function parseMessage(text) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return null
     if (typeof value.type !== "string") return null
     return value
+}
+
+function isPositiveSafeInteger(value) {
+    return typeof value === "number" && Number.isSafeInteger(value) && value > 0
+}
+
+function isPlainObject(value) {
+    return !!value && typeof value === "object" && !Array.isArray(value)
+}
+
+const CONTEXT_KEYS = [
+    "type", "v", "channel", "frameId", "programGeneration", "contextSeq",
+    "usage", "layout", "runState",
+]
+const FENCE_KEYS = [
+    "v", "channel", "frameId", "programGeneration", "seq", "emitterEpoch",
+]
+const LIFECYCLE_KEYS = [
+    "type", "v", "channel", "frameId", "programGeneration", "seq", "kind", "payload",
+]
+
+/** Strict schema: every required key present, no unknown fields allowed. */
+function hasExactKeys(value, keys) {
+    const own = Object.keys(value)
+    return own.length === keys.length && keys.every(key => Object.prototype.hasOwnProperty.call(value, key))
+}
+
+function validFenceFields(fence, presentation, currentFrameId) {
+    if (!isPlainObject(fence) || !presentation) return false
+    if (fence.v !== 1 || fence.channel !== CHANNEL) return false
+    if (typeof fence.frameId !== "string" || !fence.frameId) return false
+    if (currentFrameId !== undefined && fence.frameId !== currentFrameId) return false
+    if (!isPositiveSafeInteger(fence.programGeneration)) return false
+    if (!isPositiveSafeInteger(fence.seq)) return false
+    if (fence.programGeneration !== presentation.generation) return false
+    if (fence.seq <= presentation.fenceSeq) return false
+    return true
+}
+
+export function validatePresentationContext(value, expectedFrameId) {
+    if (!isPlainObject(value) || !hasExactKeys(value, CONTEXT_KEYS)) return null
+    if (value.type !== "simx-presentation-context" || value.v !== 1) return null
+    if (value.channel !== CHANNEL) return null
+    if (typeof value.frameId !== "string" || !value.frameId) return null
+    if (expectedFrameId !== undefined && value.frameId !== expectedFrameId) return null
+    if (!isPositiveSafeInteger(value.programGeneration)) return null
+    if (!isPositiveSafeInteger(value.contextSeq)) return null
+    if (!USAGE_VALUES.includes(value.usage)) return null
+    if (!LAYOUT_VALUES.includes(value.layout)) return null
+    if (!RUN_STATE_VALUES.includes(value.runState)) return null
+    return {
+        frameId: value.frameId,
+        generation: value.programGeneration,
+        contextSeq: value.contextSeq,
+        usage: value.usage,
+        layout: value.layout,
+        runState: value.runState,
+    }
+}
+
+export function validateFence(fence, presentation, currentFrameId) {
+    if (!isPlainObject(fence) || !hasExactKeys(fence, FENCE_KEYS)) return false
+    if (typeof fence.emitterEpoch !== "string" || !fence.emitterEpoch) return false
+    return validFenceFields(fence, presentation, currentFrameId)
+}
+
+export function parseFencedLifecycle(value, presentation, currentFrameId) {
+    if (!isPlainObject(value) || !hasExactKeys(value, LIFECYCLE_KEYS)) return null
+    if (value.type !== "simx-fenced" || value.v !== 1) return null
+    if (value.channel !== CHANNEL) return null
+    if (!isPositiveSafeInteger(value.programGeneration)) return null
+    if (!isPositiveSafeInteger(value.seq)) return null
+    if (!FENCED_KINDS.includes(value.kind)) return null
+    if (value.payload !== null) return null
+    if (!validFenceFields(value, presentation, currentFrameId)) return null
+    return { kind: value.kind, seq: value.seq, generation: value.programGeneration }
 }
 
 export function reduce(state, message) {
@@ -88,6 +189,7 @@ export function reduce(state, message) {
             return {
                 ...initialState(),
                 protocol: Number.isFinite(version) ? version : PROTOCOL_VERSION,
+                presentation: state.presentation ? { ...state.presentation } : initialPresentation(),
             }
 
         case "state":
@@ -169,6 +271,70 @@ export function reduce(state, message) {
 
         default:
             return withDiagnostic(base, `unknown message type: ${message.type}`)
+    }
+}
+
+export function applyPresentationContext(state, context) {
+    if (!context) return state
+    const current = state.presentation || initialPresentation()
+    if (context.generation < current.generation) return state
+    if (context.generation === current.generation && context.contextSeq <= current.contextSeq) {
+        return state
+    }
+    const generationChanged = context.generation !== current.generation
+    const presentation = {
+        ...current,
+        active: true,
+        frameId: context.frameId,
+        generation: context.generation,
+        contextSeq: context.contextSeq,
+        fenceSeq: generationChanged ? 0 : current.fenceSeq,
+        usage: context.usage,
+        layout: context.layout,
+        runState: context.runState,
+    }
+    if (generationChanged) {
+        // New program/run generation resets transient command projection and
+        // angles; view-only/fullscreen transitions keep the same generation.
+        const fresh = initialState()
+        return {
+            ...fresh,
+            diagnostics: state.diagnostics,
+            unsupported: state.unsupported,
+            presentation,
+            status: statusForRunState(context.runState),
+        }
+    }
+    return {
+        ...state,
+        presentation,
+        status: statusForRunState(context.runState),
+    }
+}
+
+export function applyFencedLifecycle(state, lifecycle) {
+    if (!lifecycle) return state
+    const current = state.presentation || initialPresentation()
+    const presentation = {
+        ...current,
+        fenceSeq: lifecycle.seq,
+        runState: lifecycle.kind === "run" ? "live" : "stopped",
+    }
+    return {
+        ...state,
+        presentation,
+        status: statusForRunState(presentation.runState),
+    }
+}
+
+export function applyFencedInnerMessage(state, message, seq) {
+    if (!message) return state
+    const current = state.presentation || initialPresentation()
+    const next = reduce(state, message)
+    return {
+        ...next,
+        presentation: { ...current, fenceSeq: seq },
+        status: statusForRunState(current.runState),
     }
 }
 

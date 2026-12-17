@@ -18,6 +18,36 @@ export interface MotorsState {
     right: MotorState
 }
 
+export type MotorUsage = "unknown" | "unused" | "used"
+export type LayoutMode = "portrait" | "landscape"
+export type RunState = "waiting" | "live" | "stopped"
+
+export interface PresentationState {
+    active: boolean
+    frameId: string | null
+    generation: number
+    contextSeq: number
+    fenceSeq: number
+    usage: MotorUsage
+    layout: LayoutMode
+    runState: RunState
+}
+
+export interface PresentationContext {
+    frameId: string
+    generation: number
+    contextSeq: number
+    usage: MotorUsage
+    layout: LayoutMode
+    runState: RunState
+}
+
+export interface FencedLifecycle {
+    kind: "run" | "stop" | "killed"
+    seq: number
+    generation: number
+}
+
 export interface SimxState {
     status: PanelStatus
     protocol: number
@@ -25,6 +55,7 @@ export interface SimxState {
     motors: MotorsState
     unsupported: string[]
     diagnostics: string[]
+    presentation: PresentationState
 }
 
 export interface SimxMessage {
@@ -46,8 +77,30 @@ export interface SimxMessage {
 export const CHANNEL: string
 export const PROTOCOL_VERSION: number
 export const PIXEL_COUNT: number
+export const USAGE_VALUES: MotorUsage[]
+export const LAYOUT_VALUES: LayoutMode[]
+export const RUN_STATE_VALUES: RunState[]
+export const FENCED_KINDS: string[]
 
+export function initialPresentation(): PresentationState
 export function initialState(): SimxState
+export function validatePresentationContext(
+    value: unknown,
+    expectedFrameId?: string,
+): PresentationContext | null
+export function validateFence(
+    fence: unknown,
+    presentation: PresentationState,
+    currentFrameId?: string,
+): boolean
+export function parseFencedLifecycle(
+    value: unknown,
+    presentation: PresentationState,
+    currentFrameId?: string,
+): FencedLifecycle | null
+export function applyPresentationContext(state: SimxState, context: PresentationContext | null): SimxState
+export function applyFencedLifecycle(state: SimxState, lifecycle: FencedLifecycle | null): SimxState
+export function applyFencedInnerMessage(state: SimxState, message: SimxMessage | null, seq: number): SimxState
 export function normalizePixels(value: unknown): number[]
 export function parseMessage(text: string): SimxMessage | null
 export function reduce(state: SimxState, message: SimxMessage): SimxState

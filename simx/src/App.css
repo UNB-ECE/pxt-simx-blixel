@@ -596,3 +596,130 @@
     padding: 0;
     text-align: left;
 }
+
+/* Feature #937 unified responsive SVG scene and illustrative 2D TT motors. */
+.scene-background {
+    fill: #ffffff;
+    pointer-events: none;
+}
+
+.board-scene {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+.illustrative-wire {
+    fill: none;
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0.9;
+    pointer-events: stroke;
+}
+
+.tt-motor-assembly {
+    pointer-events: none;
+}
+
+.tt-motor-body {
+    fill: #e2e8f0;
+    stroke: #334155;
+    stroke-width: 2;
+}
+
+.tt-motor-gearbox {
+    fill: #cbd5e1;
+    stroke: #334155;
+    stroke-width: 2;
+}
+
+.tt-motor-can {
+    fill: #94a3b8;
+    stroke: #334155;
+    stroke-width: 1.5;
+}
+
+.tt-motor-shaft {
+    stroke: #475569;
+    stroke-width: 6;
+    stroke-linecap: round;
+}
+
+.tt-motor-anchor {
+    fill: #f8fafc;
+    stroke: #334155;
+    stroke-width: 2;
+}
+
+.tt-motor-tire {
+    fill: #14171d;
+    stroke: #3a4150;
+    stroke-width: 2;
+}
+
+.tt-motor-rim {
+    fill: #d7dde6;
+    stroke: #475569;
+    stroke-width: 1.5;
+}
+
+.tt-motor-spoke {
+    stroke: #475569;
+    stroke-width: 3;
+    stroke-linecap: round;
+}
+
+.tt-motor-hub {
+    fill: #334155;
+}
+
+.tt-motor-assembly.is-driven .tt-motor-rim {
+    stroke: #2563eb;
+}
+
+.motor-label {
+    fill: #1b1e26;
+    font-size: 17px;
+    font-weight: 800;
+    /* White glyph halo keeps labels legible where illustrative wires pass behind. */
+    paint-order: stroke;
+    stroke: #ffffff;
+    stroke-width: 6px;
+    stroke-linejoin: round;
+}
+
+.motor-state {
+    fill: #334155;
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.illustrative-disclaimer {
+    fill: #334155;
+    font-size: 17px;
+    font-weight: 700;
+}
+
+.illustration-unavailable,
+.artwork-unavailable {
+    fill: #991b1b;
+    font-size: 16px;
+    font-weight: 700;
+}
+
+/* Keep motor labels/status/disclaimer legible in narrow portrait and
+   landscape panels as well as large reference viewports. */
+@media (max-aspect-ratio: 1/1) and (max-width: 480px) {
+    .motor-label { font-size: 24px; }
+    .motor-state { font-size: 20px; }
+    .illustrative-disclaimer { font-size: 22px; }
+    .illustration-unavailable, .artwork-unavailable { font-size: 20px; }
+}
+
+@media (min-aspect-ratio: 1/1) {
+    .motor-label { font-size: 28px; }
+    .motor-state { font-size: 22px; }
+    .illustrative-disclaimer { font-size: 26px; }
+    .illustration-unavailable, .artwork-unavailable { font-size: 22px; }
+}
