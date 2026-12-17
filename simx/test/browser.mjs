@@ -271,12 +271,12 @@ async function main() {
         await mock.evaluate(() => { window.__events = [] })
         await clickControl(".scene-control-shake")
         const shakingDuring = await panel.evaluate(() =>
-            document.querySelector(".board-panel")?.classList.contains("is-shaking"))
-        assert.equal(shakingDuring, true, "SHAKE did not start board shake animation")
+            [...document.querySelectorAll(".simulator-panel")].map(el => el.classList.contains("is-shaking")))
+        assert.deepEqual(shakingDuring, [true, true], "SHAKE did not start both panel shake animations")
         await new Promise(resolve => setTimeout(resolve, 750))
         const shakingAfter = await panel.evaluate(() =>
-            document.querySelector(".board-panel")?.classList.contains("is-shaking"))
-        assert.equal(shakingAfter, false, "board shake animation did not finish")
+            [...document.querySelectorAll(".simulator-panel")].map(el => el.classList.contains("is-shaking")))
+        assert.deepEqual(shakingAfter, [false, false], "board shake animation did not finish")
         await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }])
         await panel.evaluate(() => document.querySelector(".board-panel")?.classList.add("is-shaking"))
         const reducedAnimation = await panel.evaluate(() =>
@@ -437,6 +437,8 @@ async function main() {
             const motorPanel = document.querySelector(".motor-panel")?.getBoundingClientRect()
             const boardPanel = document.querySelector(".board-panel")?.getBoundingClientRect()
             const controls = [...document.querySelectorAll(".scene-control")].map(el => el.getBoundingClientRect())
+            const note = document.querySelector(".motor3d-fallback .motor3d-note")?.getBoundingClientRect()
+            const firstParagraph = document.querySelector(".motor3d-fallback p")?.getBoundingClientRect()
             const overlaps = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom)
             return {
                 fallback: Boolean(card),
@@ -447,6 +449,7 @@ async function main() {
                 panelsSeparate: Boolean(boardPanel && motorPanel && boardPanel.bottom <= motorPanel.top),
                 cardInsideMotorPanel: Boolean(card && motorPanel && card.left >= motorPanel.left - 1 && card.right <= motorPanel.right + 1 && card.top >= motorPanel.top - 1 && card.bottom <= motorPanel.bottom + 1),
                 cardOverlapsControl: card ? controls.some(control => overlaps(card, control)) : false,
+                noteOverlapsParagraph: Boolean(note && firstParagraph && overlaps(note, firstParagraph)),
             }
         })
         assert.equal(fallback.fallback, true)
@@ -457,6 +460,7 @@ async function main() {
         assert.equal(fallback.panelsSeparate, true)
         assert.equal(fallback.cardInsideMotorPanel, true, "fallback card is not inside the TT motor panel")
         assert.equal(fallback.cardOverlapsControl, false, "fallback card overlaps scene controls")
+        assert.equal(fallback.noteOverlapsParagraph, false, "fallback note overlaps fallback text")
         await fallbackPage.screenshot({ path: path.join(EVIDENCE, "motors3d-fallback-mobile.png") })
         checks.push("non-WebGL fallback and mobile layout PASS")
         await fallbackPage.close()

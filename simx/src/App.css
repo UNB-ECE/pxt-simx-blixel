@@ -588,9 +588,11 @@
 }
 
 .motor3d-fallback .motor3d-note {
+    position: static;
     display: inline-block;
     margin: 0;
     background: transparent;
     color: #d9c5e8;
     padding: 0;
+    text-align: left;
 }
