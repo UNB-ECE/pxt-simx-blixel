@@ -315,7 +315,7 @@ export function BoardScene({
             viewBox={`0 0 ${portrait.width} ${portrait.height}`}
             preserveAspectRatio="xMidYMid meet"
             role="group"
-            aria-label="UNB Dev Board, showing the five BLiXel LEDs and the motors"
+            aria-label="UNB Dev Board, showing the five BLiXel LEDs and controls"
         >
             <desc>
                 Not simulated: ESP32, micro:bit module, OLED, mikroBUS A/B, CAN, and servos.

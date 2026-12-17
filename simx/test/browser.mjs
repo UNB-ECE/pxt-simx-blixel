@@ -386,7 +386,12 @@ async function main() {
         await page.mouse.move(10, 10)
         const orbited = await page.screenshot({ encoding: "base64", clip: sceneClip })
         assert.notEqual(orbited, beforeDrag, "empty-area drag did not orbit the 3D camera")
-        checks.push("3D motor animation/halt/drag/orbit in separate TT panel PASS")
+        await page.mouse.move(motorRect.x + motorRect.width / 2, motorRect.y + motorRect.height / 2)
+        await page.mouse.wheel({ deltaY: -240 })
+        await new Promise(resolve => setTimeout(resolve, 250))
+        const zoomed = await page.screenshot({ encoding: "base64", clip: sceneClip })
+        assert.notEqual(zoomed, orbited, "wheel zoom did not change the 3D motor view")
+        checks.push("3D motor animation/halt/drag/orbit/wheel-zoom in separate TT panel PASS")
 
         // Cross-aspect responsive checks: portrait scene framing is shared by
         // SVG and 3D canvas, no overflow at desktop/mobile sizes.
