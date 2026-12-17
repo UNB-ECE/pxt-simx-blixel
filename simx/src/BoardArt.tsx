@@ -12,7 +12,7 @@ import { VIEWBOX } from "./layout"
  * same file, which keeps the BLiXel, motor, matrix and button overlays aligned
  * with the artwork.
  */
-export function BoardArt() {
+export function BoardArt({ onError }: { onError?: () => void }) {
     return (
         <g id="board-art" className="board-art">
             <image
@@ -22,6 +22,7 @@ export function BoardArt() {
                 width={VIEWBOX.width}
                 height={VIEWBOX.height}
                 preserveAspectRatio="xMidYMid meet"
+                onError={onError}
             />
         </g>
     )

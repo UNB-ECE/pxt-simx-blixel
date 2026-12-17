@@ -2,10 +2,14 @@ import { useCallback, useEffect, useRef, useState } from "react"
 import {
     CHANNEL,
     PROTOCOL_VERSION,
-    applyDriverEvent,
+    applyFencedInnerMessage,
+    applyFencedLifecycle,
+    applyPresentationContext,
     initialState,
+    parseFencedLifecycle,
     parseMessage,
-    reduce,
+    validateFence,
+    validatePresentationContext,
 } from "./protocol.js"
 import type { SimxMessage, SimxState } from "./protocol.js"
 import type { SimulatorControlMessage, SimulatorMessage } from "./external/types"
@@ -21,16 +25,20 @@ function readFrameId(): string {
     return window.location.hash.replace(/^#/, "")
 }
 
+interface QueuedPacket {
+    message: SimxMessage
+    seq: number
+}
+
 /**
- * Owns the message channel with the code extension.
+ * Owns the message channel with the host/code extension.
  *
- * The iframe is created lazily by MakeCode when the extension first sends a
- * message, so the initial `init` can arrive before this listener exists. The
- * panel therefore sends `ready` on mount and retries until the extension
- * answers with a full `state` snapshot.
+ * Feature #937: accepts only strict presentation context and fenced packets
+ * from the parent window. Legacy/unfenced state packets are ignored; when no
+ * context has been accepted the panel stays board-only (usage unknown).
  */
 export function useSimxMessages(): SimxState {
-    const [state, setState] = useState<SimxState>(initialState)
+    const [state, setState] = useState<SimxState>(() => initialState())
     const stateRef = useRef<SimxState>(state)
     stateRef.current = state
 
@@ -44,12 +52,14 @@ export function useSimxMessages(): SimxState {
         const origin = readParentOrigin()
         const frameId = readFrameId()
         const embedded = window.parent !== window
-        const pending: SimxMessage[] = []
+        const pending: QueuedPacket[] = []
         const retries: number[] = []
         let animationFrame = 0
         let sawState = false
+        let lastFenceSeq = 0
 
         const sendPacket = (message: object) => {
+            if (!embedded) return
             const data = new TextEncoder().encode(JSON.stringify(message))
             window.parent.postMessage(
                 { type: "messagepacket", channel: CHANNEL, data },
@@ -58,7 +68,6 @@ export function useSimxMessages(): SimxState {
         }
 
         const sendReady = () => sendPacket({ v: PROTOCOL_VERSION, type: "ready" })
-
         const clearRetries = () => {
             while (retries.length) window.clearTimeout(retries.pop())
         }
@@ -66,30 +75,84 @@ export function useSimxMessages(): SimxState {
         const flush = () => {
             animationFrame = 0
             if (pending.length === 0) return
-            const next = pending.reduce(reduce, stateRef.current)
+            const next = pending.reduce(
+                (acc, item) => applyFencedInnerMessage(acc, item.message, item.seq),
+                stateRef.current,
+            )
             pending.length = 0
             commit(next)
         }
 
-        const enqueue = (message: SimxMessage) => {
-            pending.push(message)
+        const enqueue = (message: SimxMessage, seq: number) => {
+            pending.push({ message, seq })
             if (!animationFrame) {
                 animationFrame = window.requestAnimationFrame(flush)
             }
         }
 
         const onMessage = (event: MessageEvent) => {
+            if (embedded && event.source !== window.parent) return
             if (event.origin !== origin) return
+            if (embedded && !frameId) return
             const data = event.data as SimulatorMessage | undefined
             if (!data || typeof data.type !== "string") return
 
-            if (data.type === "messagepacket") {
-                const packet = data as SimulatorControlMessage
-                if (packet.channel !== CHANNEL) return
-                // The primary simulator is frame 0; ignore sibling simx frames.
-                if (packet.srcFrameIndex !== undefined && packet.srcFrameIndex !== 0) {
-                    return
+            if (data.type === "simx-presentation-context") {
+                const context = validatePresentationContext(data, embedded ? frameId : undefined)
+                if (!context) return
+                const currentPresentation = stateRef.current.presentation
+                // Stale/replayed contexts must be rejected before touching the
+                // current generation's pending queue or fence baseline.
+                if (context.generation < currentPresentation.generation) return
+                if (context.generation === currentPresentation.generation
+                    && context.contextSeq <= currentPresentation.contextSeq) return
+                const generationChanged = context.generation > currentPresentation.generation
+                if (generationChanged) {
+                    pending.length = 0
+                    if (animationFrame) {
+                        window.cancelAnimationFrame(animationFrame)
+                        animationFrame = 0
+                    }
+                    lastFenceSeq = 0
                 }
+                commit(applyPresentationContext(stateRef.current, context))
+                return
+            }
+
+            if (data.type === "simx-fenced") {
+                const lifecycle = parseFencedLifecycle(
+                    data,
+                    stateRef.current.presentation,
+                    embedded ? frameId : undefined,
+                )
+                if (!lifecycle) return
+                if (lifecycle.generation !== stateRef.current.presentation.generation) return
+                if (lifecycle.seq <= lastFenceSeq) return
+                lastFenceSeq = lifecycle.seq
+                if (lifecycle.kind === "stop" || lifecycle.kind === "killed") {
+                    pending.length = 0
+                    if (animationFrame) {
+                        window.cancelAnimationFrame(animationFrame)
+                        animationFrame = 0
+                    }
+                    commit(applyFencedLifecycle(stateRef.current, lifecycle))
+                } else {
+                    commit(applyFencedLifecycle(stateRef.current, lifecycle))
+                    sendReady()
+                }
+                return
+            }
+
+            if (data.type === "messagepacket") {
+                const packet = data as SimulatorControlMessage & { simxFence?: unknown }
+                if (packet.channel !== CHANNEL) return
+                const presentation = stateRef.current.presentation
+                if (!presentation.active) return
+                if (!validateFence(packet.simxFence, presentation, embedded ? frameId : undefined)) return
+                const fence = packet.simxFence as { seq: number; programGeneration: number }
+                if (fence.programGeneration !== presentation.generation) return
+                if (fence.seq <= lastFenceSeq) return
+                lastFenceSeq = fence.seq
                 const text = new TextDecoder().decode(new Uint8Array(packet.data))
                 const message = parseMessage(text)
                 if (!message) return
@@ -99,18 +162,7 @@ export function useSimxMessages(): SimxState {
                 } else if (message.type === "init") {
                     sendReady()
                 }
-                enqueue(message)
-                return
-            }
-
-            if (data.type === "run") {
-                sendReady()
-                commit(applyDriverEvent(stateRef.current, { type: "run" }))
-                return
-            }
-
-            if (data.type === "stop" || data.type === "killed") {
-                commit(applyDriverEvent(stateRef.current, { type: data.type }))
+                enqueue(message as SimxMessage, fence.seq)
             }
         }
 

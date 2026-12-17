@@ -1,6 +1,14 @@
 import { BoardArt } from "./BoardArt"
 import { useEffect, useRef, useState } from "react"
-import { BLIXELS, BUTTONS, CONTROLS, MATRIX, PORTRAIT_VIEWBOX, VIEWBOX } from "./layout"
+import {
+    BLIXELS,
+    BUTTONS,
+    MATRIX,
+    VIEWBOX,
+    sceneGeometry,
+    type LayoutMode,
+} from "./layout"
+import { MotorDock } from "./MotorDock"
 import type { MicrobitButton } from "./useMicrobitMirror"
 import { pixelCss } from "./protocol.js"
 import type { SimxState } from "./protocol.js"
@@ -14,24 +22,28 @@ interface Props {
     onShake: () => void
     shakeAvailable: boolean
     abAvailable: boolean
+    illustrationUnavailable?: boolean
+    anchorsInvalid?: boolean
 }
 
 /**
  * Visible purple A / green B control over the mirrored micro:bit buttons.
- * The buttons rotate with the vertical board artwork, while the letter stays
- * upright for readability.
+ * In the portrait scene the board artwork is rotated, so the label is
+ * counter-rotated to stay upright; in landscape it stays upright naturally.
  */
 function BoardButton({
     button,
     cx,
     cy,
     r,
+    layout,
     onButton,
 }: {
     button: "A" | "B"
     cx: number
     cy: number
     r: number
+    layout: LayoutMode
     onButton: (button: MicrobitButton, down: boolean) => void
 }) {
     const [pressed, setPressed] = useState(false)
@@ -74,7 +86,7 @@ function BoardButton({
                 textAnchor="middle"
                 dominantBaseline="central"
                 className="board-button-label"
-                transform={`rotate(90 ${cx} ${cy})`}
+                transform={layout === "portrait" ? `rotate(90 ${cx} ${cy})` : undefined}
                 aria-hidden="true"
             >
                 {button}
@@ -94,6 +106,7 @@ function ABControl({
     cy,
     width,
     height,
+    labelSize,
     available,
     onButton,
 }: {
@@ -101,6 +114,7 @@ function ABControl({
     cy: number
     width: number
     height: number
+    labelSize: number
     available: boolean
     onButton: (button: MicrobitButton, down: boolean) => void
 }) {
@@ -151,6 +165,7 @@ function ABControl({
                 textAnchor="middle"
                 dominantBaseline="central"
                 className="scene-control-label"
+                style={{ fontSize: `${labelSize}px` }}
                 aria-hidden="true"
             >
                 A+B
@@ -177,12 +192,14 @@ function ShakeControl({
     cx,
     cy,
     r,
+    labelSize,
     available,
     onShake,
 }: {
     cx: number
     cy: number
     r: number
+    labelSize: number
     available: boolean
     onShake: () => void
 }) {
@@ -243,6 +260,7 @@ function ShakeControl({
                 textAnchor="middle"
                 dominantBaseline="central"
                 className="scene-control-label scene-control-label-shake"
+                style={{ fontSize: `${labelSize}px` }}
                 aria-hidden="true"
             >
                 SHAKE
@@ -270,9 +288,10 @@ function CalibrationGrid() {
 }
 
 /**
- * Renders the vertical DevBoard panel (board rotated 90 degrees
- * counter-clockwise), mirrored display, colored A/B controls, BLiXel LEDs and
- * white top-left SHAKE/A+B controls. TT Motors live in their own panel.
+ * Unified responsive Feature #937 SVG scene: Dev Board artwork with mirrored
+ * display, colored A/B controls, BLiXel LEDs and white SHAKE/A+B controls,
+ * plus a conditional 2D SVG TT motor dock when the accepted presentation
+ * context reports that the running program uses the motor API.
  */
 export function BoardScene({
     state,
@@ -282,44 +301,59 @@ export function BoardScene({
     onShake,
     shakeAvailable,
     abAvailable,
+    illustrationUnavailable = false,
+    anchorsInvalid = false,
 }: Props) {
+    const layout: LayoutMode = state.presentation?.layout === "landscape"
+        ? "landscape"
+        : "portrait"
+    const usage = state.presentation?.usage || "unknown"
+    const showMotors = usage === "used"
+    const geometry = sceneGeometry(layout, showMotors)
+    const controls = geometry.controls
     const { width, height } = VIEWBOX
     const ledWidth = MATRIX.width * width
     const ledHeight = MATRIX.height * height
-    const portrait = PORTRAIT_VIEWBOX
     const shakeRef = useRef<SVGGElement>(null)
     const shakeTimer = useRef<number | undefined>(undefined)
+    const [artUnavailable, setArtUnavailable] = useState(false)
 
     useEffect(() => () => window.clearTimeout(shakeTimer.current), [])
 
     const triggerShake = () => {
-        // Shake both separated simulator panels together in screen space.
-        const root = shakeRef.current?.closest(".panel")
-        const panels = root ? Array.from(root.querySelectorAll(".simulator-panel")) : []
-        panels.forEach(panel => {
-            panel.classList.remove("is-shaking")
-            void panel.getBoundingClientRect()
-            panel.classList.add("is-shaking")
-        })
-        window.clearTimeout(shakeTimer.current)
-        shakeTimer.current = window.setTimeout(
-            () => panels.forEach(panel => panel.classList.remove("is-shaking")),
-            600,
-        )
+        const root = shakeRef.current?.closest(".simulator-panel")
+        if (root) {
+            root.classList.remove("is-shaking")
+            void root.getBoundingClientRect()
+            root.classList.add("is-shaking")
+            window.clearTimeout(shakeTimer.current)
+            shakeTimer.current = window.setTimeout(
+                () => root.classList.remove("is-shaking"),
+                600,
+            )
+        }
         onShake()
     }
+
+    const portrait = layout === "portrait"
+    const abLabelSize = portrait ? 24 : 22
+    const shakeLabelSize = portrait ? 17 : 14
+    const desc = showMotors
+        ? "UNB Dev Board scene with two illustrative 2D SVG TT motors below the board. Illustrative connections — not a wiring diagram. Not simulated: ESP32, micro:bit module, OLED, mikroBUS A/B, CAN, and servos."
+        : "UNB Dev Board scene with the five BLiXel LEDs and controls. Not simulated: ESP32, micro:bit module, OLED, mikroBUS A/B, CAN, and servos."
 
     return (
         <svg
             className="board-scene"
-            viewBox={`0 0 ${portrait.width} ${portrait.height}`}
+            data-layout={layout}
+            data-motor-usage={usage}
+            data-show-motors={showMotors ? "true" : "false"}
+            viewBox={`0 0 ${geometry.width} ${geometry.height}`}
             preserveAspectRatio="xMidYMid meet"
             role="group"
-            aria-label="UNB Dev Board, showing the five BLiXel LEDs and controls"
+            aria-label="UNB Dev Board"
         >
-            <desc>
-                Not simulated: ESP32, micro:bit module, OLED, mikroBUS A/B, CAN, and servos.
-            </desc>
+            <desc>{desc}</desc>
             <defs>
                 <radialGradient id="microbit-led-halo" cx="50%" cy="50%" r="50%">
                     <stop offset="0%" stopColor="#ff3b30" stopOpacity="0.9" />
@@ -328,15 +362,33 @@ export function BoardScene({
                 </radialGradient>
             </defs>
 
-            {/* Original landscape coordinates are rotated 90 degrees CCW into
-                the portrait viewBox: (x, y) -> (y, 1000 - x). */}
-            <g transform={`translate(0 ${VIEWBOX.width}) rotate(-90)`}>
+            <rect
+                x={0}
+                y={0}
+                width={geometry.width}
+                height={geometry.height}
+                className="scene-background"
+            />
+
+            {/* Board artwork and calibrated overlays in canonical V4 landscape
+                coordinates, mapped into the active layout by boardTransform. */}
+            <g transform={geometry.boardTransform}>
                 <g ref={shakeRef} className="board-art-group">
-                    <BoardArt />
+                    <BoardArt onError={() => setArtUnavailable(true)} />
+                    {artUnavailable && (
+                        <text
+                            x={VIEWBOX.width / 2}
+                            y={VIEWBOX.height / 2}
+                            textAnchor="middle"
+                            className="artwork-unavailable"
+                            role="note"
+                        >
+                            Board artwork unavailable
+                        </text>
+                    )}
 
                     {showGrid && <CalibrationGrid />}
 
-                    {/* Mirrored micro:bit 5x5 display. */}
                     {matrix.map((level, index) => {
                         const column = index % 5
                         const row = Math.floor(index / 5)
@@ -383,12 +435,12 @@ export function BoardScene({
                         )
                     })}
 
-                    {/* Individual A/B controls colored purple and green. */}
                     <BoardButton
                         button="A"
                         cx={BUTTONS.A.x * width}
                         cy={BUTTONS.A.y * height}
                         r={BUTTONS.A.r * width}
+                        layout={layout}
                         onButton={onButton}
                     />
                     <BoardButton
@@ -396,6 +448,7 @@ export function BoardScene({
                         cx={BUTTONS.B.x * width}
                         cy={BUTTONS.B.y * height}
                         r={BUTTONS.B.r * width}
+                        layout={layout}
                         onButton={onButton}
                     />
 
@@ -430,24 +483,34 @@ export function BoardScene({
                             </g>
                         )
                     })}
-
                 </g>
             </g>
 
-            {/* White native-style controls stay upright at the top-left of the
-                vertical simulator image. */}
+            {showMotors && (
+                <MotorDock
+                    state={state}
+                    geometry={geometry}
+                    layout={layout}
+                    illustrationUnavailable={illustrationUnavailable}
+                    anchorsInvalid={anchorsInvalid}
+                />
+            )}
+
+            {/* White native-style controls stay upright in the top band. */}
             <ABControl
-                cx={CONTROLS.AB.x * portrait.width}
-                cy={CONTROLS.AB.y * portrait.height}
-                width={CONTROLS.AB.width * portrait.width}
-                height={CONTROLS.AB.height * portrait.height}
+                cx={controls.ab.cx}
+                cy={controls.ab.cy}
+                width={controls.ab.width}
+                height={controls.ab.height}
+                labelSize={abLabelSize}
                 available={abAvailable}
                 onButton={onButton}
             />
             <ShakeControl
-                cx={CONTROLS.SHAKE.x * portrait.width}
-                cy={CONTROLS.SHAKE.y * portrait.height}
-                r={CONTROLS.SHAKE.r * portrait.width}
+                cx={controls.shake.cx}
+                cy={controls.shake.cy}
+                r={controls.shake.r}
+                labelSize={shakeLabelSize}
                 available={shakeAvailable}
                 onShake={triggerShake}
             />

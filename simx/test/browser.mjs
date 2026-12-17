@@ -1,8 +1,10 @@
-// Headless browser integration checks for the UNB Dev Board simulator panel.
+// Headless browser integration checks for the Feature #937 UNB Dev Board panel.
 //
-// Covers the #875 LED mirror/controls/fallback and the #876 3D motor layer
-// against the production build. Puppeteer is optional in the app package and
-// is resolved from the pxt-microbit target install in CI/local verification.
+// Covers the responsive single-scene SVG presentation, presentation-context
+// and fenced-command contracts, conditional TT motor dock, illustrative wire
+// anchors, independent SVG motor motion, resource/RAF bounds, fallback
+// fixtures, legacy #875 LED/control mirroring and the #900 white presentation
+// surface against the production build.
 import assert from "node:assert/strict"
 import fs from "node:fs"
 import path from "node:path"
@@ -12,6 +14,8 @@ import { preview } from "vite"
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const EVIDENCE = path.resolve(process.env.EVIDENCE_DIR || path.join(ROOT, "test-artifacts"))
 const CHANNEL = "unb-ece/pxt-unbdev-board"
+const FRAME_ID = "sim-frame-panel"
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
 
 async function loadPuppeteer() {
     const candidates = [
@@ -56,8 +60,22 @@ html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#fff}
 #panel{width:100%;height:100%;border:0;display:block}
 </style></head><body><div id="simulators">
 <iframe id="main" src="/simulator.html" title="mock main simulator"></iframe>
-<iframe id="panel" src="/" title="UNB panel"></iframe>
-</div></body></html>`
+<iframe id="panel" name="panel" src="/#${FRAME_ID}" title="UNB panel"></iframe>
+</div>
+<script>
+window.__hostMessages = [];
+window.addEventListener("message", event => {
+    const data = event.data || {};
+    const record = { origin: event.origin, type: data.type };
+    if (data.type === "aspectratio") record.value = data.value;
+    if (data.type === "messagepacket") {
+        record.channel = data.channel;
+        try { record.text = new TextDecoder().decode(new Uint8Array(data.data)); } catch { record.text = null; }
+    }
+    if (data.type === "simx-ready" || data.type === "simx-unavailable") record.channel = data.channel;
+    window.__hostMessages.push(record);
+});
+</script></body></html>`
 
 const mockSimulatorHtml = `<!doctype html><html><head><meta charset="utf-8"></head><body>
 ${Array.from({ length: 25 }, (_, i) => `<span class="sim-led" data-index="${i}" style="opacity:0"></span>`).join("")}
@@ -74,6 +92,56 @@ for (const [selector, name] of [["[aria-label='A']","A"],["[aria-label='B']","B"
   }
 }
 </script></body></html>`
+
+function installInstrumentation() {
+    window.__webglCalls = 0
+    const originalGetContext = HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext = function (type, ...args) {
+        if (/webgl/i.test(String(type))) window.__webglCalls += 1
+        return originalGetContext.call(this, type, ...args)
+    }
+    const nativeRAF = window.requestAnimationFrame.bind(window)
+    const nativeCancel = window.cancelAnimationFrame.bind(window)
+    const pending = new Map()
+    let nextId = 1
+    window.__raf = {
+        requests: 0,
+        pending,
+        active() { return pending.size },
+    }
+    window.requestAnimationFrame = callback => {
+        window.__raf.requests += 1
+        const id = nextId++
+        const wrapped = timestamp => {
+            pending.delete(id)
+            callback(timestamp)
+        }
+        pending.set(id, wrapped)
+        return nativeRAF(wrapped)
+    }
+    window.cancelAnimationFrame = id => {
+        pending.delete(id)
+        nativeCancel(id)
+    }
+    window.__uncaught = []
+    window.addEventListener("error", event => window.__uncaught.push(String(event.message || event.error)))
+    window.addEventListener("unhandledrejection", event => window.__uncaught.push(String(event.reason)))
+}
+
+function contextMessage(overrides = {}) {
+    return {
+        type: "simx-presentation-context",
+        v: 1,
+        channel: CHANNEL,
+        frameId: FRAME_ID,
+        programGeneration: 1,
+        contextSeq: 1,
+        usage: "unknown",
+        layout: "portrait",
+        runState: "waiting",
+        ...overrides,
+    }
+}
 
 async function main() {
     const puppeteer = await loadPuppeteer()
@@ -96,10 +164,6 @@ async function main() {
         executablePath,
         args: [
             "--no-sandbox",
-            "--use-gl=swiftshader",
-            "--enable-webgl",
-            "--ignore-gpu-blocklist",
-            "--enable-unsafe-swiftshader",
             "--disable-dev-shm-usage",
         ],
     })
@@ -109,24 +173,29 @@ async function main() {
         preview: { host: "127.0.0.1", port: 4199, strictPort: false },
     })
     const base = server.resolvedUrls.local[0].replace(/\/$/, "")
+    const origin = new URL(base).origin
     const checks = []
+    const measurements = {}
+    const requests = []
+    const pageErrors = []
+
+    const page = await browser.newPage()
+    await page.evaluateOnNewDocument(installInstrumentation)
+    await page.setViewport({ width: 480, height: 924, deviceScaleFactor: 1 })
+    await page.setRequestInterception(true)
+    page.on("pageerror", error => pageErrors.push(error.message))
+    page.on("request", request => {
+        const url = new URL(request.url())
+        requests.push(`${url.origin}${url.pathname}`)
+        if (url.origin === origin && url.pathname === "/__host.html") {
+            return request.respond({ status: 200, contentType: "text/html", body: hostHtml })
+        }
+        if (url.origin === origin && url.pathname === "/simulator.html") {
+            return request.respond({ status: 200, contentType: "text/html", body: mockSimulatorHtml })
+        }
+        return request.continue()
+    })
     try {
-        const page = await browser.newPage()
-        await page.setViewport({ width: 480, height: 924, deviceScaleFactor: 1 })
-        const pageErrors = []
-        page.on("pageerror", error => pageErrors.push(error.message))
-        await page.setRequestInterception(true)
-        page.on("request", request => {
-            const url = new URL(request.url())
-            if (url.origin !== new URL(base).origin) return request.continue()
-            if (url.pathname === "/__host.html") {
-                return request.respond({ status: 200, contentType: "text/html", body: hostHtml })
-            }
-            if (url.pathname === "/simulator.html") {
-                return request.respond({ status: 200, contentType: "text/html", body: mockSimulatorHtml })
-            }
-            return request.continue()
-        })
         await page.goto(`${base}/__host.html`, { waitUntil: "domcontentloaded", timeout: 30000 })
         await page.waitForFunction(() => {
             const frame = document.querySelector("#panel")
@@ -136,77 +205,153 @@ async function main() {
                 return false
             }
         }, { timeout: 30000 })
-        await new Promise(resolve => setTimeout(resolve, 1200))
-        const panel = page.frames().find(frame => frame.url() === `${base}/` || frame.url() === base)
+        const panelHandle = await page.$("#panel")
+        const panel = await panelHandle.contentFrame()
         const mock = page.frames().find(frame => frame.url().includes("/simulator.html"))
         assert.ok(panel, "panel iframe did not load")
         assert.ok(mock, "mock main simulator iframe did not load")
+        await sleep(350)
 
-        // Feature #900 presentation checks: white background, no dashed
-        // unsupported overlays, portrait rotation, white top-left controls
-        // and purple/green A/B controls.
-        const presentation = await panel.evaluate(() => {
-            const style = selector => getComputedStyle(document.querySelector(selector))
-            const board = document.querySelector(".board-scene")
-            const controls = [...document.querySelectorAll(".scene-control")].map(el => {
-                const rect = el.getBoundingClientRect()
-                return { label: el.getAttribute("aria-label"), x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+        const hostMessages = () => page.evaluate(() => window.__hostMessages.slice())
+        const postToPanel = message => page.evaluate(msg => {
+            document.getElementById("panel").contentWindow.postMessage(msg, window.location.origin)
+        }, message)
+        const sendContext = async overrides => {
+            const ctx = contextMessage(overrides)
+            await postToPanel(ctx)
+            await sleep(90)
+            return ctx
+        }
+        const sendInner = async (message, seq, { generation = 1, frameId = FRAME_ID, channel = CHANNEL, emitterEpoch = "native-1" } = {}) => {
+            await page.evaluate(({ channel, frameId, generation, seq, text, emitterEpoch }) => {
+                const data = new TextEncoder().encode(text)
+                document.getElementById("panel").contentWindow.postMessage({
+                    type: "messagepacket",
+                    channel,
+                    data,
+                    srcFrameIndex: 0,
+                    simxFence: {
+                        v: 1,
+                        channel,
+                        frameId,
+                        programGeneration: generation,
+                        seq,
+                        emitterEpoch,
+                    },
+                }, window.location.origin)
+            }, {
+                channel,
+                frameId,
+                generation,
+                seq,
+                text: JSON.stringify(message),
+                emitterEpoch,
             })
-            const a = document.querySelector('[aria-label="Press A button"] .board-button-visible')
-            const b = document.querySelector('[aria-label="Press B button"] .board-button-visible')
-            const surface = document.querySelector(".scene-control-surface")
-            const boardPanel = document.querySelector(".board-panel")?.getBoundingClientRect()
-            const motorPanel = document.querySelector(".motor-panel")?.getBoundingClientRect()
-            const canvas = document.querySelector(".motor-panel canvas")?.getBoundingClientRect()
+            await sleep(120)
+        }
+        const sendLifecycle = async (kind, seq, generation = 1) => {
+            await postToPanel({
+                type: "simx-fenced",
+                v: 1,
+                channel: CHANNEL,
+                frameId: FRAME_ID,
+                programGeneration: generation,
+                seq,
+                kind,
+                payload: null,
+            })
+            await sleep(120)
+        }
+        const waitForPanel = async (fn, ...args) => {
+            const started = Date.now()
+            for (;;) {
+                const value = await panel.evaluate(fn, ...args)
+                if (value) return value
+                if (Date.now() - started > 6000) throw new Error(`panel condition timeout: ${fn}`)
+                await sleep(30)
+            }
+        }
+        const sceneState = () => panel.evaluate(() => {
+            const svg = document.querySelector(".board-scene")
+            const rect = el => {
+                if (!el) return null
+                const r = el.getBoundingClientRect()
+                return { x: r.x, y: r.y, width: r.width, height: r.height, right: r.right, bottom: r.bottom }
+            }
             return {
-                panelBackground: style(".panel").backgroundColor,
-                boardPanelBackground: style(".board-panel").backgroundColor,
-                motorPanelBackground: style(".motor-panel").backgroundColor,
-                unsupportedCount: document.querySelectorAll(".unsupported").length,
-                toolbarElements: document.querySelectorAll(".motor3d-toolbar, .motor3d-toolbar button, button").length,
-                viewBox: board.getAttribute("viewBox"),
-                transform: board.querySelector("g[transform]")?.getAttribute("transform"),
-                controls,
-                surfaceFill: surface ? getComputedStyle(surface).fill : null,
-                aFill: a ? getComputedStyle(a).fill : null,
-                bFill: b ? getComputedStyle(b).fill : null,
-                aText: document.querySelector('[aria-label="Press A button"]')?.textContent?.trim(),
-                bText: document.querySelector('[aria-label="Press B button"]')?.textContent?.trim(),
-                boardPanel: boardPanel ? { x: boardPanel.x, y: boardPanel.y, width: boardPanel.width, height: boardPanel.height, right: boardPanel.right, bottom: boardPanel.bottom } : null,
-                motorPanel: motorPanel ? { x: motorPanel.x, y: motorPanel.y, width: motorPanel.width, height: motorPanel.height, right: motorPanel.right, bottom: motorPanel.bottom } : null,
-                canvasInsideMotorPanel: Boolean(canvas && motorPanel && canvas.left >= motorPanel.left - 1 && canvas.top >= motorPanel.top - 1 && canvas.right <= motorPanel.right + 1 && canvas.bottom <= motorPanel.bottom + 1),
-                canvas: Boolean(canvas),
+                layout: svg?.dataset.layout,
+                usage: svg?.dataset.motorUsage,
+                showMotors: svg?.dataset.showMotors,
+                viewBox: svg?.getAttribute("viewBox"),
+                desc: svg?.querySelector("desc")?.textContent || "",
+                motors: document.querySelectorAll(".tt-motor-assembly").length,
+                wires: document.querySelectorAll("path.illustrative-wire").length,
+                disclaimer: document.querySelector(".illustrative-disclaimer")?.textContent || null,
+                disclaimerRect: rect(document.querySelector(".illustrative-disclaimer")),
+                motorDock: rect(document.querySelector(".motor-dock")),
+                board: rect(document.querySelector(".board-art-group")),
+                leftMotor: rect(document.querySelector(".tt-motor-left")),
+                rightMotor: rect(document.querySelector(".tt-motor-right")),
+                controls: [...document.querySelectorAll(".scene-control")].map(el => ({
+                    label: el.getAttribute("aria-label"),
+                    rect: rect(el),
+                })),
+                canvases: document.querySelectorAll("canvas").length,
+                webglCalls: window.__webglCalls,
+                rafActive: window.__raf.active(),
+                rafRequests: window.__raf.requests,
+                statusTexts: [...document.querySelectorAll(".motor-state")].map(el => el.textContent),
+                labels: [...document.querySelectorAll(".motor-label")].map(el => ({
+                    text: el.textContent,
+                    transform: el.getAttribute("transform"),
+                })),
+                background: getComputedStyle(document.querySelector(".panel")).backgroundColor,
+                panelBackground: getComputedStyle(document.querySelector(".board-panel")).backgroundColor,
             }
         })
-        assert.equal(presentation.panelBackground, "rgb(255, 255, 255)")
-        assert.equal(presentation.boardPanelBackground, "rgb(255, 255, 255)")
-        assert.equal(presentation.motorPanelBackground, "rgb(255, 255, 255)")
-        assert.equal(presentation.unsupportedCount, 0, "dashed unsupported overlays remain")
-        assert.equal(presentation.toolbarElements, 0, "3D view control buttons remain")
-        assert.equal(presentation.viewBox, "0 0 613.445 1000")
-        assert.match(presentation.transform, /rotate\(-90\)/)
-        assert.ok(presentation.boardPanel && presentation.motorPanel, "two simulator panels missing")
-        assert.ok(presentation.boardPanel.bottom <= presentation.motorPanel.y, "panels are not separate/stacked")
-        assert.equal(presentation.canvasInsideMotorPanel, true, "3D canvas is not inside the TT motor panel")
-        assert.equal(presentation.canvas, true)
-        assert.equal(presentation.surfaceFill, "rgb(255, 255, 255)", "controls are not white")
-        assert.match(presentation.aFill, /rgb\(109, 40, 217\)|rgb\(124, 58, 237\)/, "A button is not purple")
-        assert.match(presentation.bFill, /rgb\(21, 128, 61\)|rgb\(22, 163, 74\)/, "B button is not green")
-        assert.ok(presentation.aText.includes("A") && presentation.bText.includes("B"))
-        assert.equal(presentation.controls.length, 2)
-        for (const control of presentation.controls) {
-            assert.ok(control.x < 240 && control.y < 231, `${control.label} is not in the top-left quadrant`)
-        }
-        await page.screenshot({ path: path.join(EVIDENCE, "presentation-portrait.png") })
-        checks.push("white background, no dashed overlays, portrait board, white top-left controls, purple A/green B, separate DevBoard/TT panels, no view buttons PASS")
+        const getRotorDegrees = () => panel.evaluate(() => {
+            const parse = selector => {
+                const el = document.querySelector(selector)
+                const m = /rotate\(([-\d.]+)/.exec(el?.getAttribute("transform") || "")
+                return m ? parseFloat(m[1]) : null
+            }
+            return {
+                left: parse(".tt-motor-left .tt-motor-rotor"),
+                right: parse(".tt-motor-right .tt-motor-rotor"),
+            }
+        })
 
+        // Baseline: no context yet — board-only, portrait, no motor group/deck.
+        const baseline = await sceneState()
+        assert.equal(baseline.layout, "portrait")
+        assert.equal(baseline.usage, "unknown")
+        assert.equal(baseline.showMotors, "false")
+        assert.equal(baseline.viewBox, "0 0 613.445 1140")
+        assert.equal(baseline.motors, 0)
+        assert.equal(baseline.wires, 0)
+        assert.equal(baseline.disclaimer, null)
+        assert.equal(baseline.motorDock, null)
+        assert.equal(baseline.canvases, 0)
+        assert.equal(baseline.webglCalls, 0)
+        assert.equal(baseline.background, "rgb(255, 255, 255)")
+        assert.equal(baseline.panelBackground, "rgb(255, 255, 255)")
+        assert.equal(baseline.controls.length, 2)
+        assert.equal(await panel.evaluate(() => document.querySelectorAll("button, .motor3d-toolbar").length), 0)
+        assert.equal(await panel.evaluate(() => document.querySelectorAll(".unsupported").length), 0)
+        await sleep(250)
+        const bootMessages = await hostMessages()
+        assert.ok(bootMessages.some(m => m.channel === CHANNEL && (m.type === "simx-ready" || (m.type === "messagepacket" && m.text === '{"v":1,"type":"ready"}'))), "panel ready handshake missing")
+        assert.equal(bootMessages.some(m => m.type === "aspectratio"), false, "aspectratio must wait for accepted presentation context")
+        checks.push("board-only portrait baseline, no motor deck/WebGL/GLB, white surface, bounded ready handshake, no aspectratio before context PASS")
+
+        // #875 LED mirror and native control forwarding (preserved behavior).
         const setLeds = async opacities => {
             await mock.evaluate(values => {
                 document.querySelectorAll(".sim-led").forEach((led, index) => {
                     led.style.opacity = String(values[index] || 0)
                 })
             }, opacities)
-            await new Promise(resolve => setTimeout(resolve, 300))
+            await sleep(320)
         }
         const opacityForBrightness = value => (value * 155 + 100) / 255
         const readMatrix = () => panel.evaluate(() => ({
@@ -214,263 +359,759 @@ async function main() {
             cores: [...document.querySelectorAll(".microbit-led-on")].map(el => parseFloat(el.getAttribute("opacity") || "0")),
             halos: [...document.querySelectorAll(".microbit-led-halo")].map(el => parseFloat(el.getAttribute("opacity") || "0")),
         }))
-
-        // #875 AC6 LED emission patterns.
         await setLeds([opacityForBrightness(0.2)])
         const single = await readMatrix()
         assert.equal(single.lit, 1)
         assert.ok(Math.abs(single.halos[0] - 0.2) < 0.01)
         assert.ok(Math.abs(single.cores[0] - 0.36) < 0.02)
-        await page.screenshot({ path: path.join(EVIDENCE, "led-single-20pct.png") })
-
+        await page.screenshot({ path: path.join(EVIDENCE, "feature937-led-single-20pct.png") })
         await setLeds(Array.from({ length: 25 }, () => 1))
         const full = await readMatrix()
         assert.equal(full.lit, 25)
-        assert.ok(Math.abs(full.halos[0] - 1) < 0.01)
-        await page.screenshot({ path: path.join(EVIDENCE, "led-full.png") })
-
-        const ramp = [0.1, 0.25, 0.5, 0.75, 1]
-        await setLeds(ramp.map(opacityForBrightness))
-        const rampResult = await readMatrix()
-        assert.equal(rampResult.lit, 5)
-        ramp.forEach((value, index) => {
-            assert.ok(Math.abs(rampResult.halos[index] - value) < 0.02, `halo brightness ${index}`)
-            assert.ok(Math.abs(rampResult.cores[index] - (0.2 + 0.8 * value)) < 0.03, `core brightness ${index}`)
+        await setLeds([0.1, 0.25, 0.5, 0.75, 1].map(opacityForBrightness))
+        const ramp = await readMatrix()
+        assert.equal(ramp.lit, 5)
+        const rampValues = [0.1, 0.25, 0.5, 0.75, 1]
+        rampValues.forEach((value, index) => {
+            assert.ok(Math.abs(ramp.halos[index] - value) < 0.02)
+            assert.ok(Math.abs(ramp.cores[index] - (0.2 + 0.8 * value)) < 0.03)
         })
-        await page.screenshot({ path: path.join(EVIDENCE, "led-brightness-ramp.png") })
-
         await setLeds([])
-        const cleared = await readMatrix()
-        assert.equal(cleared.lit, 0)
-        await page.screenshot({ path: path.join(EVIDENCE, "led-clear.png") })
-        checks.push("LED single/full/ramp/clear rendering PASS")
+        assert.equal((await readMatrix()).lit, 0)
+        checks.push("#875 LED single/full/ramp/clear mirroring PASS")
 
-        // #875 AC5 native SHAKE / A+B / A controls and availability mirroring.
-        const shakeDisabled = await panel.evaluate(() =>
-            document.querySelector(".scene-control-shake")?.getAttribute("aria-disabled"))
+        const shakeDisabled = await panel.evaluate(() => document.querySelector(".scene-control-shake")?.getAttribute("aria-disabled"))
         assert.equal(shakeDisabled, "true")
         await mock.evaluate(() => { document.querySelector(".sim-shake").style.visibility = "visible" })
-        await new Promise(resolve => setTimeout(resolve, 300))
-        const shakeEnabled = await panel.evaluate(() =>
-            document.querySelector(".scene-control-shake")?.getAttribute("aria-disabled"))
-        assert.equal(shakeEnabled, "false")
-
+        await sleep(320)
+        assert.equal(await panel.evaluate(() => document.querySelector(".scene-control-shake")?.getAttribute("aria-disabled")), "false")
         const clickControl = async selector => {
             const box = await panel.evaluate(sel => {
                 const rect = document.querySelector(sel).getBoundingClientRect()
                 return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
             }, selector)
             await page.mouse.click(box.x, box.y)
-            await new Promise(resolve => setTimeout(resolve, 150))
+            await sleep(160)
         }
-        const boxFor = async text => panel.evaluate(label => {
-            const el = document.querySelector(`[aria-label="${label}"]`)
-            const rect = el.getBoundingClientRect()
+        const boxFor = async label => panel.evaluate(lbl => {
+            const rect = document.querySelector(`[aria-label="${lbl}"]`).getBoundingClientRect()
             return { x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 }
-        }, text)
+        }, label)
         await mock.evaluate(() => { window.__events = [] })
         await clickControl(".scene-control-shake")
-        const shakingDuring = await panel.evaluate(() =>
-            [...document.querySelectorAll(".simulator-panel")].map(el => el.classList.contains("is-shaking")))
-        assert.deepEqual(shakingDuring, [true, true], "SHAKE did not start both panel shake animations")
-        await new Promise(resolve => setTimeout(resolve, 750))
-        const shakingAfter = await panel.evaluate(() =>
-            [...document.querySelectorAll(".simulator-panel")].map(el => el.classList.contains("is-shaking")))
-        assert.deepEqual(shakingAfter, [false, false], "board shake animation did not finish")
+        assert.deepEqual(await panel.evaluate(() => [...document.querySelectorAll(".simulator-panel")].map(el => el.classList.contains("is-shaking"))), [true])
+        await sleep(750)
+        assert.deepEqual(await panel.evaluate(() => [...document.querySelectorAll(".simulator-panel")].map(el => el.classList.contains("is-shaking"))), [false])
         await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }])
         await panel.evaluate(() => document.querySelector(".board-panel")?.classList.add("is-shaking"))
-        const reducedAnimation = await panel.evaluate(() =>
-            getComputedStyle(document.querySelector(".board-panel")).animationName)
-        assert.equal(reducedAnimation, "none", "reduced motion did not disable board shake")
+        assert.equal(await panel.evaluate(() => getComputedStyle(document.querySelector(".board-panel")).animationName), "none")
         await panel.evaluate(() => document.querySelector(".board-panel")?.classList.remove("is-shaking"))
         await page.emulateMediaFeatures([])
         await clickControl(".scene-control-ab")
         const firstEvents = await mock.evaluate(() => window.__events)
-        assert.ok(firstEvents.includes("Shake:pointerup"), "SHAKE not forwarded")
-        assert.ok(firstEvents.includes("A+B:pointerdown") && firstEvents.includes("A+B:pointerup"), "A+B not forwarded")
+        assert.ok(firstEvents.includes("Shake:pointerup"))
+        assert.ok(firstEvents.includes("A+B:pointerdown") && firstEvents.includes("A+B:pointerup"))
         await mock.evaluate(() => { window.__events = [] })
-
-        // F-875-01 regression: hovering over A and leaving without pressing
-        // must not dispatch a native pointerup/click, and a normal click
-        // followed by leaving must dispatch exactly one down/up pair.
         const aBox = await boxFor("Press A button")
         await page.mouse.move(aBox.x, aBox.y)
-        await new Promise(resolve => setTimeout(resolve, 100))
-        await page.mouse.move(aBox.x - 120, aBox.y)
-        await new Promise(resolve => setTimeout(resolve, 150))
-        assert.deepEqual(await mock.evaluate(() => window.__events), [], "hover-leave generated A events")
+        await sleep(100)
+        await page.mouse.move(aBox.x - 100, aBox.y)
+        await sleep(120)
+        assert.deepEqual(await mock.evaluate(() => window.__events), [])
         await page.mouse.click(aBox.x, aBox.y)
-        await new Promise(resolve => setTimeout(resolve, 120))
-        await page.mouse.move(aBox.x - 120, aBox.y)
-        await new Promise(resolve => setTimeout(resolve, 150))
-        const aEvents = await mock.evaluate(() => window.__events)
-        assert.deepEqual(aEvents, ["A:pointerdown", "A:pointerup"], "A click/leave produced duplicate events")
-
+        await sleep(120)
+        await page.mouse.move(aBox.x - 100, aBox.y)
+        await sleep(120)
+        assert.deepEqual(await mock.evaluate(() => window.__events), ["A:pointerdown", "A:pointerup"])
         const bBox = await boxFor("Press B button")
         await page.mouse.click(bBox.x, bBox.y)
-        await new Promise(resolve => setTimeout(resolve, 120))
-        const events = await mock.evaluate(() => window.__events)
-        assert.ok(events.includes("B:pointerdown") && events.includes("B:pointerup"), "B not forwarded")
-        checks.push("SHAKE/A+B/A/B native forwarding, availability and F-875-01 guards PASS")
+        await sleep(120)
+        const bEvents = await mock.evaluate(() => window.__events)
+        assert.ok(bEvents.includes("B:pointerdown") && bEvents.includes("B:pointerup"))
+        checks.push("#875 SHAKE/A+B/A/B forwarding, availability, reduced-motion shake and F-875-01 hover guard PASS")
 
-        // #876 state-driven 3D motors, controls, reset and drag.
-        const sendState = async motors => {
-            await page.evaluate(({ channel, motors }) => {
-                const frame = document.querySelector("#panel")
-                const payload = new TextEncoder().encode(JSON.stringify({
-                    v: 1,
-                    type: "state",
-                    blixel: { pixels: [0xff0000, 0x00ff00, 0x0000ff, 0, 0], brightness: 255 },
-                    motors,
-                }))
-                frame.contentWindow.postMessage({ type: "messagepacket", channel, data: payload }, window.location.origin)
-            }, { channel: CHANNEL, motors })
-            await new Promise(resolve => setTimeout(resolve, 300))
+        // Prior to any valid context, an unfenced state packet must be ignored.
+        await page.evaluate(({ channel }) => {
+            const data = new TextEncoder().encode(JSON.stringify({ v: 1, type: "blixel", pixels: [0x00ff00] }))
+            document.getElementById("panel").contentWindow.postMessage({
+                type: "messagepacket", channel, data,
+            }, window.location.origin)
+        }, { channel: CHANNEL })
+        await sleep(120)
+        assert.equal(await panel.evaluate(() => document.querySelectorAll(".blixel-light").length), 0)
+
+        // Negative context schemas/mismatches do not mutate a fresh panel.
+        for (const bad of [
+            contextMessage({ channel: "wrong/channel" }),
+            contextMessage({ frameId: "other-frame" }),
+            contextMessage({ usage: "maybe" }),
+            contextMessage({ layout: "diagonal" }),
+            contextMessage({ programGeneration: 0 }),
+            contextMessage({ contextSeq: -2 }),
+            { ...contextMessage(), extra: "field" },
+        ]) {
+            await postToPanel(bad)
         }
-        const sendDriverEvent = async type => {
-            await page.evaluate(eventType => {
-                document.querySelector("#panel").contentWindow.postMessage({ type: eventType }, window.location.origin)
-            }, type)
-            await new Promise(resolve => setTimeout(resolve, 300))
-        }
-        await sendState({
-            enabled: true,
-            left: { direction: "forward", speed: 100 },
-            right: { direction: "backward", speed: 50 },
-        })
-        const canvas = await panel.evaluate(() => Boolean(document.querySelector(".motor3d-canvas")))
-        assert.ok(canvas, "3D motor canvas missing")
-        const viewButtons = await panel.evaluate(() => document.querySelectorAll(".motor3d-toolbar, .motor3d-toolbar button, button").length)
-        assert.equal(viewButtons, 0, "3D view control buttons were not removed")
-        const before = await page.screenshot({ encoding: "base64" })
-        await new Promise(resolve => setTimeout(resolve, 500))
-        const moving = await page.screenshot({ encoding: "base64" })
-        assert.notEqual(before, moving, "3D wheels did not animate from commanded state")
-        await page.screenshot({ path: path.join(EVIDENCE, "motors3d-running.png") })
+        await sleep(120)
+        assert.equal((await sceneState()).usage, "unknown")
+        assert.equal((await sceneState()).layout, "portrait")
 
-        // Halt rotation when stopped.
-        await sendDriverEvent("stop")
-        const stoppedA = await page.screenshot({ encoding: "base64" })
-        await new Promise(resolve => setTimeout(resolve, 450))
-        const stoppedB = await page.screenshot({ encoding: "base64" })
-        assert.equal(stoppedA, stoppedB, "3D wheels kept rotating after stop")
+        // Valid context gen1 used portrait waiting: motor dock appears before any command.
+        await sendContext({ usage: "used", layout: "portrait", runState: "waiting", programGeneration: 1, contextSeq: 1 })
+        await waitForPanel(() => document.querySelectorAll(".tt-motor-assembly").length === 2)
+        const usedPortrait = await sceneState()
+        assert.equal(usedPortrait.usage, "used")
+        assert.equal(usedPortrait.showMotors, "true")
+        assert.equal(usedPortrait.layout, "portrait")
+        assert.equal(usedPortrait.viewBox, "0 0 613.445 1364")
+        assert.equal(usedPortrait.motors, 2)
+        assert.equal(usedPortrait.wires, 4)
+        assert.equal(usedPortrait.disclaimer, "Illustrative connections — not a wiring diagram")
+        assert.match(usedPortrait.desc, /Illustrative connections — not a wiring diagram/)
+        assert.deepEqual(usedPortrait.labels.map(l => l.text), ["Motor 1 / Left", "Motor 2 / Right"])
+        assert.deepEqual(usedPortrait.labels.map(l => l.transform), [null, null], "labels must stay upright")
+        assert.deepEqual(usedPortrait.statusTexts, ["stopped", "stopped"])
+        assert.equal(usedPortrait.canvases, 0)
+        assert.equal(usedPortrait.webglCalls, 0)
+        assert.ok(usedPortrait.board.bottom <= usedPortrait.leftMotor.y + 1, "motors must sit below board")
+        assert.ok(usedPortrait.board.bottom <= usedPortrait.rightMotor.y + 1)
+        assert.ok(usedPortrait.leftMotor.right <= usedPortrait.rightMotor.x, "motors must sit side by side")
+        assert.ok(usedPortrait.disclaimerRect.y >= usedPortrait.leftMotor.bottom - 1)
+        assert.ok(usedPortrait.disclaimerRect.bottom <= 924)
+        const usedAspect = (await hostMessages()).filter(m => m.type === "aspectratio").at(-1).value
+        assert.ok(Math.abs(usedAspect - 613.445 / 1364) < 0.01)
+        await page.screenshot({ path: path.join(EVIDENCE, "feature937-portrait-motors-idle.png") })
 
-        // Drag a motor inside the separate TT motor panel, then orbit by
-        // dragging empty panel space (no toolbar buttons remain).
-        const motorRect = await panel.evaluate(() => {
-            const r = document.querySelector(".motor-panel").getBoundingClientRect()
-            return { x: r.x, y: r.y, width: r.width, height: r.height }
-        })
-        const motorScale = Math.min(motorRect.width / 6.13445, motorRect.height / 3.8)
-        const motorStartX = motorRect.x + motorRect.width / 2 - 1.35 * motorScale
-        const motorStartY = motorRect.y + motorRect.height / 2 + 0.15 * motorScale
-        const sceneClip = { x: 0, y: 0, width: 480, height: 924 }
-        await page.mouse.move(10, 10)
-        const beforeDrag = await page.screenshot({ encoding: "base64", clip: sceneClip })
-        await page.mouse.move(motorStartX, motorStartY)
-        await page.mouse.down()
-        await page.mouse.move(motorStartX + 70, motorStartY - 35, { steps: 8 })
-        await page.mouse.up()
-        await new Promise(resolve => setTimeout(resolve, 250))
-        await page.mouse.move(10, 10)
-        const dragged = await page.screenshot({ encoding: "base64" })
-        assert.notEqual(dragged, stoppedA, "dragging the motor did not move it")
-        await page.screenshot({ path: path.join(EVIDENCE, "motors3d-dragged.png") })
-        const orbitStartX = motorRect.x + 20
-        const orbitStartY = motorRect.y + 20
-        await page.mouse.move(orbitStartX, orbitStartY)
-        await page.mouse.down()
-        await page.mouse.move(orbitStartX + 50, orbitStartY + 45, { steps: 6 })
-        await page.mouse.up()
-        await new Promise(resolve => setTimeout(resolve, 250))
-        await page.mouse.move(10, 10)
-        const orbited = await page.screenshot({ encoding: "base64", clip: sceneClip })
-        assert.notEqual(orbited, beforeDrag, "empty-area drag did not orbit the 3D camera")
-        await page.mouse.move(motorRect.x + motorRect.width / 2, motorRect.y + motorRect.height / 2)
-        await page.mouse.wheel({ deltaY: -240 })
-        await new Promise(resolve => setTimeout(resolve, 250))
-        const zoomed = await page.screenshot({ encoding: "base64", clip: sceneClip })
-        assert.notEqual(zoomed, orbited, "wheel zoom did not change the 3D motor view")
-        checks.push("3D motor animation/halt/drag/orbit/wheel-zoom in separate TT panel PASS")
-
-        // Cross-aspect responsive checks: portrait scene framing is shared by
-        // SVG and 3D canvas, no overflow at desktop/mobile sizes.
-        for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 844 }]) {
-            await page.setViewport({ ...viewport, deviceScaleFactor: 1 })
-            await new Promise(resolve => setTimeout(resolve, 250))
-            const layout = await panel.evaluate(() => {
-                const board = document.querySelector(".board-scene")
-                const controls = [...document.querySelectorAll(".scene-control")].map(el => el.getBoundingClientRect())
-                const boardPanel = document.querySelector(".board-panel")?.getBoundingClientRect()
-                const motorPanel = document.querySelector(".motor-panel")?.getBoundingClientRect()
+        // Endpoint attachment and channel pairing within 2 CSS px.
+        const anchorCheck = await panel.evaluate(() => {
+            const svg = document.querySelector(".board-scene")
+            const boardGroup = svg.querySelector("g.board-art-group").parentElement
+            const boardCtm = boardGroup.getScreenCTM()
+            const toCss = (x, y, ctm) => {
+                const p = svg.createSVGPoint()
+                p.x = x
+                p.y = y
+                const q = p.matrixTransform(ctm)
+                return { x: q.x, y: q.y }
+            }
+            const declared = {
+                left: [[0.06387, 0.63058], [0.06387, 0.66258]],
+                right: [[0.06387, 0.88537], [0.06387, 0.91737]],
+            }
+            const expectedStart = {}
+            for (const side of ["left", "right"]) {
+                declared[side].forEach((anchor, index) => {
+                    // Canonical V4 coordinates: x = norm*1000, y = norm*613.445.
+                    expectedStart[`${side}-${index}`] = toCss(anchor[0] * 1000, anchor[1] * 613.445, boardCtm)
+                })
+            }
+            const motorAnchors = {}
+            for (const circle of svg.querySelectorAll(".tt-motor-anchor")) {
+                const r = circle.getBoundingClientRect()
+                motorAnchors[circle.getAttribute("data-anchor")] = {
+                    x: r.x + r.width / 2,
+                    y: r.y + r.height / 2,
+                }
+            }
+            const paths = [...svg.querySelectorAll("path.illustrative-wire")].map(p => {
+                const ctm = p.getScreenCTM()
+                const start = p.getPointAtLength(0)
+                const end = p.getPointAtLength(p.getTotalLength())
+                const title = p.querySelector("title")?.textContent || ""
+                const side = /Left/.test(title) ? "left" : "right"
+                const index = parseInt(title.slice(-1), 10) - 1
+                const startCss = { x: start.x, y: start.y }
+                const s = toCss(startCss.x, startCss.y, ctm)
+                const e = toCss(end.x, end.y, ctm)
                 return {
-                    overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-                    canvas: Boolean(document.querySelector("canvas")),
-                    viewBox: board?.getAttribute("viewBox"),
-                    buttons: document.querySelectorAll("button, .motor3d-toolbar").length,
-                    controlsInside: controls.every(rect => rect.left >= 0 && rect.top >= 0 && rect.right <= window.innerWidth && rect.bottom <= window.innerHeight),
-                    panelsSeparate: Boolean(boardPanel && motorPanel && boardPanel.bottom <= motorPanel.top),
-                    fallback: document.querySelector(".motor3d-fallback")?.getBoundingClientRect().toJSON() ?? null,
+                    key: `${side}-${index}`,
+                    d: p.getAttribute("d"),
+                    stroke: p.getAttribute("stroke"),
+                    start: s,
+                    end: e,
                 }
             })
-            assert.equal(layout.overflow, false, `overflow at ${viewport.width}x${viewport.height}`)
-            assert.equal(layout.canvas, true)
-            assert.equal(layout.viewBox, "0 0 613.445 1000")
-            assert.equal(layout.buttons, 0)
-            assert.equal(layout.panelsSeparate, true)
-            assert.equal(layout.controlsInside, true)
-        }
-        await page.setViewport({ width: 480, height: 924, deviceScaleFactor: 1 })
-        await new Promise(resolve => setTimeout(resolve, 250))
-        await page.screenshot({ path: path.join(EVIDENCE, "presentation-desktop-portrait.png") })
+            const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y)
+            let maxStart = 0
+            let maxEnd = 0
+            const colors = new Set()
+            for (const path of paths) {
+                maxStart = Math.max(maxStart, dist(path.start, expectedStart[path.key]))
+                maxEnd = Math.max(maxEnd, dist(path.end, motorAnchors[path.key]))
+                colors.add(path.stroke)
+            }
+            const dSet = new Set(paths.map(p => p.d))
+            return { count: paths.length, maxStart, maxEnd, distinctPaths: dSet.size, distinctColors: colors.size }
+        })
+        assert.equal(anchorCheck.count, 4)
+        assert.equal(anchorCheck.distinctPaths, 4)
+        assert.ok(anchorCheck.distinctColors >= 2)
+        assert.ok(anchorCheck.maxStart <= 2, `board anchor discrepancy ${anchorCheck.maxStart} CSS px`)
+        assert.ok(anchorCheck.maxEnd <= 2, `motor anchor discrepancy ${anchorCheck.maxEnd} CSS px`)
+        checks.push("motor dock layout, labels, wires (4 distinct, endpoints <=2 CSS px, channel pairing), visible+accessible disclaimer PASS")
 
-        // #876 responsive fallback and mobile layout.
-        const fallbackPage = await browser.newPage()
-        await fallbackPage.setViewport({ width: 375, height: 667, deviceScaleFactor: 1 })
-        const errors = []
-        fallbackPage.on("pageerror", error => errors.push(error.message))
-        await fallbackPage.goto(`${base}/?no3d=1`, { waitUntil: "domcontentloaded", timeout: 30000 })
-        await fallbackPage.waitForSelector(".panel", { timeout: 30000 })
-        await new Promise(resolve => setTimeout(resolve, 500))
-        const fallback = await fallbackPage.evaluate(() => {
-            const card = document.querySelector(".motor3d-fallback")?.getBoundingClientRect()
-            const motorPanel = document.querySelector(".motor-panel")?.getBoundingClientRect()
-            const boardPanel = document.querySelector(".board-panel")?.getBoundingClientRect()
+        // Untrusted sibling window source is rejected (parent-source check).
+        await page.evaluate(() => new Promise(resolve => {
+            const sib = document.createElement("iframe")
+            sib.id = "sibling"
+            sib.style.display = "none"
+            sib.srcdoc = "<script>window.send = msg => parent.frames['panel'].postMessage(msg, '*')<\/script>"
+            sib.onload = () => {
+                const ctx = {
+                    type: "simx-presentation-context", v: 1, channel: "unb-ece/pxt-unbdev-board",
+                    frameId: "sim-frame-panel", programGeneration: 9, contextSeq: 1,
+                    usage: "unused", layout: "landscape", runState: "live",
+                }
+                sib.contentWindow.send(ctx)
+                setTimeout(resolve, 150)
+            }
+            document.body.appendChild(sib)
+        }))
+        const afterSibling = await sceneState()
+        assert.equal(afterSibling.usage, "used")
+        assert.equal(afterSibling.layout, "portrait")
+        await page.evaluate(() => document.getElementById("sibling")?.remove())
+        checks.push("non-parent source presentation message rejected without mutation PASS")
+
+        // Fenced commands: unfenced/wrong fields/stale seq rejected.
+        await sendInner({ v: 1, type: "blixel", pixels: [0x112233, 0, 0, 0, 0], brightness: 200 }, 5, { emitterEpoch: "" })
+        await sendInner({ v: 1, type: "blixel", pixels: [0x112233, 0, 0, 0, 0], brightness: 200 }, 5, { frameId: "other" })
+        await sendInner({ v: 1, type: "blixel", pixels: [0x112233, 0, 0, 0, 0], brightness: 200 }, 5, { generation: 7 })
+        await page.evaluate(({ channel, frameId }) => {
+            const data = new TextEncoder().encode(JSON.stringify({ v: 1, type: "blixel", pixels: [0x112233] }))
+            document.getElementById("panel").contentWindow.postMessage({
+                type: "messagepacket", channel, data,
+                simxFence: { v: 1, channel, frameId, programGeneration: 1, seq: 1, emitterEpoch: "x", extra: 1 },
+            }, window.location.origin)
+        }, { channel: CHANNEL, frameId: FRAME_ID })
+        await sleep(120)
+        assert.equal(await panel.evaluate(() => document.querySelectorAll(".blixel-light").length), 0)
+
+        // Fenced run lifecycle, then independent commanded motion: forward 100% vs backward 50%.
+        await sendLifecycle("run", 1)
+        await sendInner({
+            v: 1, type: "state",
+            blixel: { pixels: [0xff0000, 0x00ff00, 0, 0, 0x0000ff], brightness: 255 },
+            motors: { enabled: true, left: { direction: "forward", speed: 100 }, right: { direction: "backward", speed: 50 } },
+        }, 2)
+        await waitForPanel(() => document.querySelector(".tt-motor-left .motor-state")?.textContent === "forward 100%")
+        const movingState = await sceneState()
+        assert.deepEqual(movingState.statusTexts, ["forward 100%", "backward 50%"])
+        assert.equal(await panel.evaluate(() => document.querySelectorAll(".blixel-light").length), 3)
+        const rafRunning = await panel.evaluate(() => window.__raf.active())
+        assert.ok(rafRunning <= 1, `motor scheduler should be <=1, got ${rafRunning}`)
+        const startAngles = await getRotorDegrees()
+        await sleep(600)
+        const midAngles = await getRotorDegrees()
+        assert.ok(midAngles.left > startAngles.left, "forward left did not rotate forward")
+        assert.ok(midAngles.right < startAngles.right, "backward right did not rotate backward")
+        const leftDelta = midAngles.left - startAngles.left
+        const rightDelta = midAngles.right - startAngles.right
+        assert.ok(Math.abs(Math.abs(leftDelta / rightDelta) - 2) < 0.45, `speed ratio not ~2x: ${leftDelta}/${rightDelta}`)
+        const stillOne = await panel.evaluate(() => window.__raf.active())
+        assert.ok(stillOne <= 1)
+        await page.screenshot({ path: path.join(EVIDENCE, "feature937-portrait-motors-running.png") })
+        measurements.motion = { rafRunning, stillOne, leftDelta, rightDelta }
+
+        // Per-channel stop/brake/disabled behavior; scheduler halts when no active motor.
+        await sendInner({ v: 1, type: "motor", motor: "left", direction: "brake", speed: 90 }, 3)
+        assert.deepEqual((await sceneState()).statusTexts, ["stopped", "backward 50%"])
+        assert.ok(await panel.evaluate(() => window.__raf.active()) <= 1)
+        await sendInner({ v: 1, type: "motor", motor: "right", direction: "forward", speed: 0 }, 4)
+        assert.deepEqual((await sceneState()).statusTexts, ["stopped", "stopped"])
+        await sleep(250)
+        assert.equal(await panel.evaluate(() => window.__raf.active()), 0, "motor scheduler must stop at zero/brake")
+        const haltedA = await getRotorDegrees()
+        await sleep(300)
+        assert.deepEqual(await getRotorDegrees(), haltedA)
+        await sendInner({ v: 1, type: "motor", motor: "left", direction: "forward", speed: 40 }, 5)
+        await waitForPanel(() => document.querySelector(".tt-motor-left .motor-state")?.textContent === "forward 40%")
+        await sendInner({ v: 1, type: "motor-enable", enabled: false }, 6)
+        assert.deepEqual((await sceneState()).statusTexts, ["driver disabled", "driver disabled"])
+        await sleep(250)
+        assert.equal(await panel.evaluate(() => window.__raf.active()), 0)
+        checks.push("independent direction/speed motion, brake/zero/disable halt, <=1 scheduler and 0 residual RAF PASS")
+
+        // View-only orientation toggle: same generation, commands/angles preserved, no restart.
+        await sendInner({ v: 1, type: "motor-enable", enabled: true }, 7)
+        await sendInner({ v: 1, type: "state", blixel: { pixels: [0xff0000, 0, 0, 0, 0], brightness: 255 }, motors: { enabled: true, left: { direction: "forward", speed: 60 }, right: { direction: "backward", speed: 30 } } }, 8)
+        await sleep(220)
+        const preToggle = await getRotorDegrees()
+        await sendContext({ usage: "used", layout: "landscape", runState: "live", programGeneration: 1, contextSeq: 2 })
+        const landscape = await sceneState()
+        assert.equal(landscape.layout, "landscape")
+        assert.equal(landscape.usage, "used")
+        assert.equal(landscape.viewBox, "0 0 1000 921.445")
+        const transform = await panel.evaluate(() => document.querySelector(".board-art-group").parentElement.getAttribute("transform"))
+        assert.match(transform, /translate\(0 84\)/)
+        assert.equal(/rotate/.test(transform), false)
+        assert.deepEqual(landscape.statusTexts, ["forward 60%", "backward 30%"])
+        assert.equal(landscape.wires, 4)
+        assert.equal(landscape.motors, 2)
+        assert.ok(landscape.board.bottom <= landscape.leftMotor.y + 1)
+        assert.ok(landscape.leftMotor.right <= landscape.rightMotor.x)
+        assert.ok(landscape.disclaimerRect.bottom <= 924)
+        const postToggle = await getRotorDegrees()
+        assert.ok(postToggle.left >= preToggle.left, "orientation toggle reset left angle")
+        assert.ok(postToggle.right <= preToggle.right, "orientation toggle reset right angle")
+        const landscapeAspect = (await hostMessages()).filter(m => m.type === "aspectratio").at(-1).value
+        assert.ok(Math.abs(landscapeAspect - 1000 / 921.445) < 0.01)
+        await page.screenshot({ path: path.join(EVIDENCE, "feature937-landscape-motors.png") })
+
+        // Invalid host layout mode is rejected without mutation; valid portrait recovers.
+        await sendContext({ usage: "used", layout: "sideways", runState: "live", programGeneration: 1, contextSeq: 3 })
+        assert.equal((await sceneState()).layout, "landscape")
+        assert.deepEqual((await sceneState()).statusTexts, ["forward 60%", "backward 30%"])
+        await sendContext({ usage: "used", layout: "portrait", runState: "live", programGeneration: 1, contextSeq: 4 })
+        assert.equal((await sceneState()).layout, "portrait")
+        assert.deepEqual((await sceneState()).statusTexts, ["forward 60%", "backward 30%"])
+        checks.push("fullscreen/exit orientation toggle preserves generation/commands/angles; invalid mode rejected then recovers PASS")
+
+        // Fenced lifecycle stop clears pending RAF batch and halts motion; eligibility retained.
+        await sendInner({ v: 1, type: "state", blixel: { pixels: [0xff0000, 0, 0, 0, 0], brightness: 255 }, motors: { enabled: true, left: { direction: "forward", speed: 80 }, right: { direction: "brake", speed: 0 } } }, 9)
+        await waitForPanel(() => document.querySelector(".tt-motor-left .motor-state")?.textContent === "forward 80%")
+        await sendLifecycle("stop", 10)
+        const stopped = await sceneState()
+        assert.deepEqual(stopped.statusTexts, ["stopped", "stopped"])
+        assert.equal(stopped.motors, 2)
+        assert.equal(stopped.usage, "used")
+        await sleep(250)
+        assert.equal(await panel.evaluate(() => window.__raf.active()), 0)
+        const stoppedAngles = await getRotorDegrees()
+        // Stop before pending RAF flush: a state packet followed immediately by stop must not apply.
+        await page.evaluate(({ channel, frameId }) => {
+            const frame = document.getElementById("panel").contentWindow
+            const data = new TextEncoder().encode(JSON.stringify({
+                v: 1, type: "state",
+                blixel: { pixels: [0x00ff00, 0x00ff00, 0x00ff00, 0x00ff00, 0x00ff00], brightness: 255 },
+                motors: { enabled: true, left: { direction: "backward", speed: 90 }, right: { direction: "backward", speed: 90 } },
+            }))
+            frame.postMessage({
+                type: "messagepacket", channel, data,
+                simxFence: { v: 1, channel, frameId, programGeneration: 1, seq: 11, emitterEpoch: "native-1" },
+            }, window.location.origin)
+            frame.postMessage({
+                type: "simx-fenced", v: 1, channel, frameId, programGeneration: 1, seq: 12, kind: "stop", payload: null,
+            }, window.location.origin)
+        }, { channel: CHANNEL, frameId: FRAME_ID })
+        await sleep(220)
+        assert.deepEqual((await sceneState()).statusTexts, ["stopped", "stopped"])
+        assert.equal(await panel.evaluate(() => document.querySelectorAll(".blixel-light").length), 1, "pending packet flushed after stop")
+        assert.deepEqual(await getRotorDegrees(), stoppedAngles)
+        // Legacy unfenced packet and stale seq rejected.
+        await sendInner({ v: 1, type: "motor", motor: "left", direction: "forward", speed: 10 }, 12)
+        assert.deepEqual((await sceneState()).statusTexts, ["stopped", "stopped"])
+        checks.push("stop lifecycle clears pending RAF batch, halts motion, retains eligibility; stale seq rejected PASS")
+
+        // Restart/new run generation: fresh context resets transient state and old generation packets are rejected.
+        await sendContext({ usage: "used", layout: "portrait", runState: "live", programGeneration: 2, contextSeq: 1 })
+        const restarted = await sceneState()
+        assert.deepEqual(restarted.statusTexts, ["driver disabled", "driver disabled"])
+        assert.equal(await panel.evaluate(() => document.querySelectorAll(".blixel-light").length), 0)
+        assert.deepEqual(await getRotorDegrees(), { left: 0, right: 0 })
+        await sendInner({ v: 1, type: "motor-enable", enabled: true }, 12, { generation: 1 })
+        await sendInner({ v: 1, type: "motor", motor: "left", direction: "forward", speed: 90 }, 13, { generation: 1 })
+        assert.deepEqual((await sceneState()).statusTexts, ["driver disabled", "driver disabled"])
+        await sendInner({ v: 1, type: "motor-enable", enabled: true }, 1, { generation: 2 })
+        await sendInner({ v: 1, type: "motor", motor: "left", direction: "forward", speed: 90 }, 2, { generation: 2, emitterEpoch: "native-2" })
+        assert.deepEqual((await sceneState()).statusTexts, ["forward 90%", "stopped"])
+        await sendInner({ v: 1, type: "motor", motor: "right", direction: "backward", speed: 20 }, 2, { generation: 2 })
+        assert.deepEqual((await sceneState()).statusTexts, ["forward 90%", "stopped"], "seq replay in current generation rejected")
+        checks.push("restart generation reset, fresh commands accepted, stale generation/seq rejected PASS")
+
+        // Reduced motion: readable status, zero scheduler, reset static angle.
+        await page.emulateMediaFeatures([{ name: "prefers-reduced-motion", value: "reduce" }])
+        await sleep(260)
+        const reduced = await sceneState()
+        assert.deepEqual(reduced.statusTexts, ["forward 90%", "stopped"])
+        assert.equal(await panel.evaluate(() => window.__raf.active()), 0, "reduced motion must not run motor RAF")
+        assert.deepEqual(await getRotorDegrees(), { left: 0, right: 0 })
+        await sendInner({ v: 1, type: "motor", motor: "left", direction: "forward", speed: 35 }, 3, { generation: 2, emitterEpoch: "native-2" })
+        await sleep(260)
+        assert.deepEqual((await sceneState()).statusTexts, ["forward 35%", "stopped"])
+        assert.equal(await panel.evaluate(() => window.__raf.active()), 0)
+        await page.emulateMediaFeatures([])
+        await sleep(220)
+        assert.ok(await panel.evaluate(() => window.__raf.active()) <= 1, "RAF should resume after reduced motion clears")
+        await page.screenshot({ path: path.join(EVIDENCE, "feature937-reduced-motion.png") })
+        checks.push("reduced motion exposes status with zero scheduler, bounded default angle PASS")
+
+        // A stale old-generation context must not clear a pending current
+        // generation command or its fence baseline before RAF flush.
+        await page.evaluate(({ channel, frameId }) => {
+            const frame = document.getElementById("panel").contentWindow
+            const data = new TextEncoder().encode(JSON.stringify({
+                v: 1, type: "state",
+                blixel: { pixels: [0, 0, 0, 0, 0], brightness: 255 },
+                motors: { enabled: true, left: { direction: "forward", speed: 65 }, right: { direction: "brake", speed: 0 } },
+            }))
+            frame.postMessage({
+                type: "messagepacket", channel, data,
+                simxFence: { v: 1, channel, frameId, programGeneration: 2, seq: 4, emitterEpoch: "native-2" },
+            }, window.location.origin)
+            // Schema-valid stale generation context replayed immediately after.
+            frame.postMessage({
+                type: "simx-presentation-context", v: 1, channel, frameId,
+                programGeneration: 1, contextSeq: 99,
+                usage: "unused", layout: "landscape", runState: "live",
+            }, window.location.origin)
+        }, { channel: CHANNEL, frameId: FRAME_ID })
+        await sleep(220)
+        const afterStaleContext = await sceneState()
+        assert.deepEqual(afterStaleContext.statusTexts, ["forward 65%", "stopped"], "stale context cleared pending command")
+        assert.equal(afterStaleContext.usage, "used")
+        assert.equal(afterStaleContext.layout, "portrait")
+        checks.push("stale old-generation context rejected before clearing pending command/fence state PASS")
+
+        // Unused/unknown usage hides both motors, wires, disclaimer and reserved deck space.
+        await sendContext({ usage: "unused", layout: "portrait", runState: "live", programGeneration: 3, contextSeq: 1 })
+        const unused = await sceneState()
+        assert.equal(unused.usage, "unused")
+        assert.equal(unused.showMotors, "false")
+        assert.equal(unused.motors, 0)
+        assert.equal(unused.wires, 0)
+        assert.equal(unused.disclaimer, null)
+        assert.equal(unused.motorDock, null)
+        assert.equal(unused.viewBox, "0 0 613.445 1140")
+        await sleep(220)
+        assert.equal(await panel.evaluate(() => window.__raf.active()), 0)
+        await page.screenshot({ path: path.join(EVIDENCE, "feature937-portrait-hidden.png") })
+        await sendContext({ usage: "unknown", layout: "landscape", runState: "waiting", programGeneration: 4, contextSeq: 1 })
+        const unknownLandscape = await sceneState()
+        assert.equal(unknownLandscape.viewBox, "0 0 1000 697.445")
+        assert.equal(unknownLandscape.motors, 0)
+        assert.equal(unknownLandscape.wires, 0)
+        await page.screenshot({ path: path.join(EVIDENCE, "feature937-landscape-hidden.png") })
+        checks.push("unused/unknown usage hides motors, wires, disclaimer and deck space in both layouts PASS")
+
+        // Responsive viewport and zoom checks in both layouts with motors shown.
+        await sendContext({ usage: "used", layout: "portrait", runState: "live", programGeneration: 5, contextSeq: 1 })
+        await sendInner({ v: 1, type: "motor-enable", enabled: true }, 1, { generation: 5, emitterEpoch: "native-5" })
+        await sendInner({ v: 1, type: "motor", motor: "left", direction: "forward", speed: 100 }, 2, { generation: 5, emitterEpoch: "native-5" })
+        await sendInner({ v: 1, type: "motor", motor: "right", direction: "backward", speed: 50 }, 3, { generation: 5, emitterEpoch: "native-5" })
+        const responsiveFailures = []
+        const viewports = [
+            { width: 320, height: 640 },
+            { width: 768, height: 1024 },
+            { width: 1024, height: 768 },
+            { width: 1440, height: 900 },
+        ]
+        let contextSeq = 1
+        for (const viewport of viewports) {
+            await page.setViewport({ ...viewport, deviceScaleFactor: 1 })
+            await sleep(140)
+            for (const layout of ["portrait", "landscape"]) {
+                contextSeq += 1
+                await sendContext({ usage: "used", layout, runState: "live", programGeneration: 5, contextSeq })
+                await sleep(90)
+                const audit = await panel.evaluate(() => {
+                    const rect = el => el.getBoundingClientRect()
+                    const svg = document.querySelector(".board-scene")
+                    const controls = [
+                        ...["Press A button", "Press B button", "Press A+B button", "Shake"].map(name => {
+                            const el = document.querySelector(`[aria-label="${name}"]`)
+                            return { name, rect: el?.getBoundingClientRect(), connected: !!el }
+                        }),
+                    ]
+                    const board = rect(document.querySelector(".board-art-group"))
+                    const motors = [...document.querySelectorAll(".tt-motor-assembly")].map(el => rect(el))
+                    const disclaimer = document.querySelector(".illustrative-disclaimer")?.getBoundingClientRect()
+                    const labels = [...document.querySelectorAll(".motor-label, .motor-state")].map(el => ({
+                        text: el.textContent,
+                        rect: el.getBoundingClientRect(),
+                    }))
+                    const intersects = (a, b, tol = 1) =>
+                        !(a.right <= b.left + tol || a.left >= b.right - tol || a.bottom <= b.top + tol || a.top >= b.bottom - tol)
+                    const insideViewport = r => r && r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1
+                    const insideScene = r => {
+                        const s = rect(svg)
+                        return r && r.left >= s.left - 1 && r.top >= s.top - 1 && r.right <= s.right + 1 && r.bottom <= s.bottom + 1
+                    }
+                    const required = controls.map(c => c.rect)
+                    const clipped = controls.filter(c => !c.connected || !insideViewport(c.rect) || !insideScene(c.rect)).map(c => c.name)
+                    const overlaps = []
+                    for (let i = 0; i < required.length; i++) {
+                        for (let j = i + 1; j < required.length; j++) {
+                            if (intersects(required[i], required[j])) overlaps.push(`control-control ${i}-${j}`)
+                        }
+                        // A/B are board-linked overlays on the V4 button artwork;
+                        // the detached A+B/SHAKE band controls must stay off board/motors.
+                        if (!/Press A button|Press B button/.test(controls[i].name) && intersects(required[i], board)) {
+                            overlaps.push(`control-board ${i}`)
+                        }
+                        for (let m = 0; m < motors.length; m++) {
+                            if (intersects(required[i], motors[m])) overlaps.push(`control-motor ${i}-${m}`)
+                        }
+                    }
+                    for (const motor of motors) {
+                        if (intersects(motor, board)) overlaps.push("motor-board")
+                    }
+                    const names = controls.map(c => (document.querySelector(`[aria-label="${c.name}"]`)?.getAttribute("aria-label") || "").trim())
+                    const disclaimerVisible = Boolean(disclaimer && disclaimer.width > 0 && disclaimer.height > 0
+                        && getComputedStyle(document.querySelector(".illustrative-disclaimer")).visibility !== "hidden"
+                        && insideViewport(disclaimer))
+                    const labelTexts = labels.map(l => l.text.trim()).filter(Boolean)
+                    const engine = navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0]
+                    return {
+                        overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+                        clipped,
+                        overlaps,
+                        names,
+                        disclaimerVisible,
+                        labelTexts,
+                        zoom: getComputedStyle(document.documentElement).zoom,
+                        controlsInsideScene: controls.every(c => insideScene(c.rect)),
+                        motorBelowBoard: motors.every(m => m.top >= board.bottom - 1),
+                    }
+                })
+                if (audit.overflow) responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} overflow`)
+                if (audit.clipped.length) responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} clipped ${audit.clipped.join(",")}`)
+                if (audit.overlaps.length) responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} overlaps ${audit.overlaps.join(",")}`)
+                if (!audit.controlsInsideScene) responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} control outside scene`)
+                if (!audit.motorBelowBoard) responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} motor not below board`)
+                if (!audit.disclaimerVisible) responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} disclaimer clipped`)
+                if (audit.names.some(n => !n)) responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} empty accessible name`)
+                if (!audit.labelTexts.includes("forward 100%") || !audit.labelTexts.includes("backward 50%")) {
+                    responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} status text missing`)
+                }
+                if (layout === "portrait" && viewports.indexOf(viewport) === 3) {
+                    await page.screenshot({ path: path.join(EVIDENCE, "feature937-portrait-motors.png") })
+                }
+                if (layout === "landscape" && viewports.indexOf(viewport) === 3) {
+                    await page.screenshot({ path: path.join(EVIDENCE, "feature937-landscape-motors.png") })
+                }
+            }
+        }
+        assert.deepEqual(responsiveFailures, [], `responsive failures: ${responsiveFailures.join("; ")}`)
+        checks.push("responsive viewport matrix (320x640, 768x1024, 1024x768, 1440x900), both layouts, no clipping/overlap, visible disclaimer PASS")
+
+        // Keyboard operation and focus indicator checks at reference viewport.
+        await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 })
+        await sendContext({ usage: "used", layout: "portrait", runState: "live", programGeneration: 5, contextSeq: ++contextSeq })
+        await sleep(100)
+        const keyboard = await panel.evaluate(async () => {
+            const results = []
+            for (const name of ["Press A button", "Press B button", "Press A+B button", "Shake"]) {
+                const el = document.querySelector(`[aria-label="${name}"]`)
+                el.focus()
+                const focused = document.activeElement === el
+                const target = el.querySelector(".scene-control-surface, .board-button-visible")
+                const style = target ? getComputedStyle(target) : null
+                results.push({
+                    name,
+                    focused,
+                    tabIndex: el.getAttribute("tabindex"),
+                    role: el.getAttribute("role"),
+                    ariaLabel: el.getAttribute("aria-label"),
+                    focusStroke: style ? style.stroke : null,
+                })
+            }
+            return results
+        })
+        for (const item of keyboard) {
+            assert.ok(item.focused, `${item.name} is not focusable`)
+            assert.equal(item.role, "button")
+            assert.ok(item.tabIndex !== null)
+            assert.ok(item.ariaLabel && item.ariaLabel.trim().length > 0)
+        }
+        await mock.evaluate(() => { window.__events = [] })
+        await panel.evaluate(() => document.querySelector('[aria-label="Press A button"]').focus())
+        await page.keyboard.down("Enter")
+        await page.keyboard.up("Enter")
+        await sleep(120)
+        let keyEvents = await mock.evaluate(() => window.__events)
+        assert.ok(keyEvents.includes("A:pointerdown") && keyEvents.includes("A:pointerup"), "keyboard A activation failed")
+        await mock.evaluate(() => { window.__events = [] })
+        await panel.evaluate(() => document.querySelector('[aria-label="Press A+B button"]').focus())
+        await page.keyboard.press("Space")
+        await sleep(120)
+        keyEvents = await mock.evaluate(() => window.__events)
+        assert.ok(keyEvents.includes("A+B:pointerdown") && keyEvents.includes("A+B:pointerup"), "keyboard A+B activation failed")
+        await mock.evaluate(() => { window.__events = [] })
+        await panel.evaluate(() => document.querySelector(".scene-control-shake").focus())
+        await page.keyboard.press("Space")
+        await sleep(120)
+        keyEvents = await mock.evaluate(() => window.__events)
+        assert.ok(keyEvents.includes("Shake:pointerup"), "keyboard SHAKE activation failed")
+        checks.push("keyboard focus, accessible names/roles and Enter/Space operation for A/B/A+B/SHAKE PASS")
+
+        // 200% zoom emulation via CSS zoom on the host document.
+        await page.evaluate(() => { document.documentElement.style.zoom = "2" })
+        await sleep(200)
+        const zoomAudit = await panel.evaluate(() => {
             const controls = [...document.querySelectorAll(".scene-control")].map(el => el.getBoundingClientRect())
-            const note = document.querySelector(".motor3d-fallback .motor3d-note")?.getBoundingClientRect()
-            const firstParagraph = document.querySelector(".motor3d-fallback p")?.getBoundingClientRect()
-            const overlaps = (a, b) => !(a.right <= b.left || a.left >= b.right || a.bottom <= b.top || a.top >= b.bottom)
+            const board = document.querySelector(".board-art-group").getBoundingClientRect()
+            const inside = r => r.left >= -1 && r.top >= -1 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1
+            const intersects = (a, b, tol = 1) => !(a.right <= b.left + tol || a.left >= b.right - tol || a.bottom <= b.top + tol || a.top >= b.bottom - tol)
             return {
-                fallback: Boolean(card),
-                canvas: Boolean(document.querySelector("canvas")),
-                overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
-                buttons: document.querySelectorAll("button, .motor3d-toolbar").length,
-                controls: controls.length,
-                panelsSeparate: Boolean(boardPanel && motorPanel && boardPanel.bottom <= motorPanel.top),
-                cardInsideMotorPanel: Boolean(card && motorPanel && card.left >= motorPanel.left - 1 && card.right <= motorPanel.right + 1 && card.top >= motorPanel.top - 1 && card.bottom <= motorPanel.bottom + 1),
-                cardOverlapsControl: card ? controls.some(control => overlaps(card, control)) : false,
-                noteOverlapsParagraph: Boolean(note && firstParagraph && overlaps(note, firstParagraph)),
+                overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+                controlsInside: controls.every(inside),
+                overlapBoard: controls.some(c => intersects(c, board)),
+                disclaimerVisible: (() => {
+                    const el = document.querySelector(".illustrative-disclaimer")
+                    const r = el?.getBoundingClientRect()
+                    return Boolean(r && r.width > 0 && inside(r))
+                })(),
             }
         })
-        assert.equal(fallback.fallback, true)
-        assert.equal(fallback.canvas, false)
-        assert.equal(fallback.overflow, false)
-        assert.equal(fallback.buttons, 0)
-        assert.equal(fallback.controls, 2)
-        assert.equal(fallback.panelsSeparate, true)
-        assert.equal(fallback.cardInsideMotorPanel, true, "fallback card is not inside the TT motor panel")
-        assert.equal(fallback.cardOverlapsControl, false, "fallback card overlaps scene controls")
-        assert.equal(fallback.noteOverlapsParagraph, false, "fallback note overlaps fallback text")
-        await fallbackPage.screenshot({ path: path.join(EVIDENCE, "motors3d-fallback-mobile.png") })
-        checks.push("non-WebGL fallback and mobile layout PASS")
-        await fallbackPage.close()
+        await page.evaluate(() => { document.documentElement.style.zoom = "" })
+        assert.equal(zoomAudit.overflow, false, "overflow at 200% zoom")
+        assert.equal(zoomAudit.controlsInside, true, "controls clipped at 200% zoom")
+        assert.equal(zoomAudit.overlapBoard, false, "controls overlap board at 200% zoom")
+        assert.equal(zoomAudit.disclaimerVisible, true, "disclaimer clipped at 200% zoom")
+        measurements.zoom200 = zoomAudit
+        checks.push("200% zoom layout keeps controls, board and disclaimer unclipped PASS")
+
+        // 20 layout transitions responsiveness samples (same generation, p95 <= 250 ms).
+        const samples = []
+        for (let i = 0; i < 20; i++) {
+            const layout = i % 2 === 0 ? "landscape" : "portrait"
+            const value = await page.evaluate(async ({ ctx, layout }) => {
+                const frame = document.getElementById("panel")
+                const started = performance.now()
+                frame.contentWindow.postMessage(ctx, window.location.origin)
+                const deadline = started + 1500
+                while (performance.now() < deadline) {
+                    if (frame.contentDocument.querySelector(".board-scene")?.dataset.layout === layout) {
+                        await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => resolve()))
+                        await new Promise(resolve => frame.contentWindow.requestAnimationFrame(() => resolve()))
+                        return performance.now() - started
+                    }
+                    await new Promise(resolve => requestAnimationFrame(resolve))
+                }
+                return -1
+            }, {
+                ctx: contextMessage({
+                    usage: "used",
+                    layout,
+                    runState: "live",
+                    programGeneration: 5,
+                    contextSeq: ++contextSeq,
+                }),
+                layout,
+            })
+            assert.ok(value >= 0, "layout transition timed out")
+            samples.push(Math.round(value * 100) / 100)
+            await sleep(25)
+        }
+        const sorted = [...samples].sort((a, b) => a - b)
+        const p95 = sorted[18]
+        measurements.responsiveness = { samples, sorted, p95, thresholdMs: 250 }
+        assert.ok(p95 <= 250, `p95 layout latency ${p95} ms exceeds 250 ms`)
+        checks.push(`20 context/layout transitions sampled, p95 ${p95} ms <= 250 ms PASS`)
+
+        // 30-second live run resource/delta check (accelerated wall-clock run).
+        await sendContext({ usage: "used", layout: "portrait", runState: "live", programGeneration: 6, contextSeq: 1 })
+        await sendInner({ v: 1, type: "motor-enable", enabled: true }, 1, { generation: 6, emitterEpoch: "native-6" })
+        await sendInner({ v: 1, type: "state", blixel: { pixels: [0xff0000, 0, 0, 0, 0], brightness: 255 }, motors: { enabled: true, left: { direction: "forward", speed: 100 }, right: { direction: "backward", speed: 100 } } }, 2, { generation: 6, emitterEpoch: "native-6" })
+        const liveStart = Date.now()
+        let maxActive = 0
+        while (Date.now() - liveStart < 30000) {
+            await sleep(1000)
+            maxActive = Math.max(maxActive, await panel.evaluate(() => window.__raf.active()))
+        }
+        const liveElapsed = Date.now() - liveStart
+        assert.ok(maxActive <= 1, `long run max active RAF ${maxActive}`)
+        const longState = await sceneState()
+        assert.deepEqual(longState.statusTexts, ["forward 100%", "backward 100%"])
+        assert.equal(longState.canvases, 0)
+        assert.equal(longState.webglCalls, 0)
+        measurements.liveRun30s = { elapsedMs: liveElapsed, maxActiveRaf: maxActive, statusTexts: longState.statusTexts }
+        await sendLifecycle("stop", 3, 6)
+        await sleep(300)
+        assert.equal(await panel.evaluate(() => window.__raf.active()), 0)
+        checks.push(`30 s live run: no WebGL/canvas, max ${maxActive} RAF, clean stop PASS`)
+
+        // Bounded ready retries: count panel ready messagepackets after a quiet period.
+        const readyRecords = (await hostMessages()).filter(m => m.type === "messagepacket" && m.channel === CHANNEL && m.text === '{"v":1,"type":"ready"}')
+        assert.ok(readyRecords.length <= 20, `unbounded ready retries: ${readyRecords.length}`)
+        measurements.readyMessagecount = readyRecords.length
+        checks.push("bounded panel ready handshake retries PASS")
+
+        // No new network endpoints or GLB fetches.
+        const external = requests.filter(url => !url.startsWith(origin))
+        assert.deepEqual(external, [], `external requests: ${external.join(", ")}`)
+        assert.equal(requests.some(url => /\.glb($|\?)/i.test(url)), false, "GLB fetched in default view")
+        assert.equal(await panel.evaluate(() => window.__webglCalls), 0)
+        assert.equal(await panel.evaluate(() => (window.__uncaught || []).length), 0)
+        checks.push("no external requests, no GLB fetch, no WebGL contexts, no uncaught panel errors PASS")
+
+        // D16 fixtures: unavailable illustration / invalid anchors fallback and recovery.
+        const fixturePage = await browser.newPage()
+        fixturePage.on("pageerror", error => pageErrors.push(`fixture: ${error.message}`))
+        const fixtureContext = {
+            type: "simx-presentation-context", v: 1, channel: CHANNEL,
+            frameId: "fixture-frame", programGeneration: 1, contextSeq: 1,
+            usage: "used", layout: "portrait", runState: "live",
+        }
+        const loadFixture = async query => {
+            await fixturePage.goto(`${base}/${query}#fixture-frame`, { waitUntil: "domcontentloaded", timeout: 30000 })
+            await fixturePage.waitForSelector(".panel", { timeout: 30000 })
+            await fixturePage.evaluate(ctx => window.postMessage(ctx, window.location.origin), fixtureContext)
+            await sleep(220)
+            return fixturePage.evaluate(() => ({
+                motors: document.querySelectorAll(".tt-motor-assembly").length,
+                wires: document.querySelectorAll(".illustrative-wire").length,
+                unavailable: document.querySelector(".motor-dock")?.dataset.illustrationUnavailable,
+                anchorsValid: document.querySelector(".motor-dock")?.dataset.anchorsValid,
+                notice: document.querySelector(".illustration-unavailable")?.textContent || null,
+                disclaimer: document.querySelector(".illustrative-disclaimer")?.textContent || null,
+                controls: document.querySelectorAll(".scene-control").length,
+                boardButtons: document.querySelectorAll(".board-button-hit").length,
+                boardArt: Boolean(document.querySelector(".board-art image")),
+            }))
+        }
+        const illustrationFixture = await loadFixture("?fixture=illustration")
+        assert.equal(illustrationFixture.unavailable, "true")
+        assert.equal(illustrationFixture.motors, 0)
+        assert.equal(illustrationFixture.wires, 0)
+        assert.match(illustrationFixture.notice, /Motor illustration unavailable/)
+        assert.equal(illustrationFixture.disclaimer, "Illustrative connections — not a wiring diagram")
+        assert.equal(illustrationFixture.controls, 2)
+        assert.equal(illustrationFixture.boardButtons, 2)
+        const anchorsFixture = await loadFixture("?fixture=anchors")
+        assert.equal(anchorsFixture.anchorsValid, "false")
+        assert.equal(anchorsFixture.motors, 2)
+        assert.equal(anchorsFixture.wires, 0)
+        assert.match(anchorsFixture.notice, /invalid anchors/)
+        assert.equal(anchorsFixture.controls, 2)
+        assert.equal(anchorsFixture.boardButtons, 2)
+        const recoveredFixture = await loadFixture("")
+        assert.equal(recoveredFixture.unavailable, "false")
+        assert.equal(recoveredFixture.anchorsValid, "true")
+        assert.equal(recoveredFixture.motors, 2)
+        assert.equal(recoveredFixture.wires, 4)
+        assert.equal(recoveredFixture.notice, null)
+        await fixturePage.close()
+        checks.push("D16 unavailable illustration / invalid anchors fallback preserves controls and recovers on valid asset anchors PASS")
+
+        // Four visual combination screenshots (portrait/landscape x hidden/used).
+        await sendContext({ usage: "unused", layout: "landscape", runState: "waiting", programGeneration: 7, contextSeq: 1 })
+        await sleep(140)
+        await page.screenshot({ path: path.join(EVIDENCE, "feature937-landscape-hidden.png") })
+        await sendContext({ usage: "used", layout: "landscape", runState: "live", programGeneration: 8, contextSeq: 1 })
+        await sendInner({ v: 1, type: "motor-enable", enabled: true }, 1, { generation: 8, emitterEpoch: "native-8" })
+        await sendInner({ v: 1, type: "motor", motor: "left", direction: "forward", speed: 80 }, 2, { generation: 8, emitterEpoch: "native-8" })
+        await sendInner({ v: 1, type: "motor", motor: "right", direction: "backward", speed: 40 }, 3, { generation: 8, emitterEpoch: "native-8" })
+        await sleep(300)
+        await page.screenshot({ path: path.join(EVIDENCE, "feature937-landscape-motors.png") })
+        await sendContext({ usage: "used", layout: "portrait", runState: "live", programGeneration: 8, contextSeq: 2 })
+        await sleep(300)
+        await page.screenshot({ path: path.join(EVIDENCE, "feature937-portrait-motors.png") })
+        await sendContext({ usage: "unused", layout: "portrait", runState: "waiting", programGeneration: 9, contextSeq: 1 })
+        await sleep(180)
+        await page.screenshot({ path: path.join(EVIDENCE, "feature937-portrait-hidden.png") })
+        checks.push("four visual combinations captured (portrait/landscape x hidden/motors) PASS")
 
         assert.deepEqual(pageErrors, [], `page errors: ${pageErrors.join("; ")}`)
         const summary = {
             date: new Date().toISOString(),
-            candidate: "pxt-simx-board master followups",
+            feature: "#937 responsive conditional 2D SVG TT motors",
+            candidate: "pxt-simx-board feature/937-responsive-svg-motors",
             checks,
+            measurements,
             screenshots: fs.readdirSync(EVIDENCE).filter(name => name.endsWith(".png")).sort(),
+            requests: [...new Set(requests)].sort(),
             pageErrors,
         }
         fs.writeFileSync(path.join(EVIDENCE, "browser-checks.json"), JSON.stringify(summary, null, 2) + "\n")
