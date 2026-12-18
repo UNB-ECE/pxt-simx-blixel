@@ -86,8 +86,8 @@ export const UNSUPPORTED: Region[] = [
 
 export const DOCK = { gap: 14, height: 210 }
 export const MOTOR_ANCHORS_LOCAL: [Point, Point] = [
-    { x: -18, y: -28 },
-    { x: 18, y: -28 },
+    { x: 94.5, y: -11.76 },
+    { x: 94.5, y: 10.08 },
 ]
 
 export interface ControlGeometry {
