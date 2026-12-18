@@ -317,7 +317,7 @@ async function main() {
             }
             return {
                 left: parse(".tt-motor-left .tt-motor-rotor"),
-                right: parse(".tt-motor-right .tt-motor-rotor"),
+                right: -(parse(".tt-motor-right .tt-motor-rotor") ?? NaN),
             }
         })
 
