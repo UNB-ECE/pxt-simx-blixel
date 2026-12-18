@@ -8,7 +8,7 @@ export function TTMotorArt({ mirrored, angle }: { mirrored: boolean; angle: numb
                 <linearGradient id={id + "-metal"} x2="0" y2="1"><stop stopColor="#f1f4f6"/><stop offset=".45" stopColor="#b6c0c8"/><stop offset="1" stopColor="#78858e"/></linearGradient>
                 <linearGradient id={id + "-yellow"} x2="0" y2="1"><stop stopColor="#ffe36a"/><stop offset="1" stopColor="#e9ad12"/></linearGradient>
             </defs>
-            <g className="tt-motor-body" stroke="#59636b" strokeWidth="2">
+            <g className="tt-motor-art-body" stroke="#59636b" strokeWidth="2">
                 <rect x="340" y="103" width="166" height="114" rx="18" fill={`url(#${id}-metal)`}/>
                 <path d="M365 114h112M365 205h112" stroke="#e9edf0" strokeWidth="3"/>
                 <rect x="487" y="108" width="24" height="104" rx="7" fill="#e5e4db"/>
@@ -17,7 +17,7 @@ export function TTMotorArt({ mirrored, angle }: { mirrored: boolean; angle: numb
                 <rect x="409" y="119" width="35" height="8" rx="4" fill="#6c777f"/>
                 <rect x="409" y="193" width="35" height="8" rx="4" fill="#6c777f"/>
             </g>
-            <g className="tt-motor-gearbox" stroke="#ad790c" strokeWidth="2.5">
+            <g className="tt-motor-art-gearbox" stroke="#ad790c" strokeWidth="2.5">
                 <path d="M91 91H328Q348 91 348 111V209Q348 229 328 229H91Q70 229 70 208V112Q70 91 91 91Z" fill={`url(#${id}-yellow)`}/>
                 <rect x="82" y="103" width="254" height="114" rx="13" fill="none" stroke="#fce68a"/>
                 <path d="M245 103v114M258 103v114" stroke="#d49a12"/>
