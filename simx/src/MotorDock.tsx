@@ -2,7 +2,6 @@ import { useEffect, useRef, useState } from "react"
 import { TTMotorArt } from "./TTMotorArt"
 import { advanceWheelAngle, isMotorDriven } from "./motorModel.js"
 import {
-    DOCK,
     MOTOR_ANCHORS_LOCAL,
     MOTOR_BOARD_ANCHORS,
     boardPointToScene,
@@ -23,8 +22,6 @@ const WIRE_COLORS: Record<MotorSide, [string, string]> = {
     left: ["#1d4ed8", "#3b82f6"],
     right: ["#b45309", "#d97706"],
 }
-
-export const ILLUSTRATIVE_DISCLAIMER = "Illustrative connections — not a wiring diagram"
 
 function useReducedMotion(): boolean {
     const query = "(prefers-reduced-motion: reduce)"
@@ -222,7 +219,6 @@ export function MotorDock({
         }
     }
 
-    const disclaimerY = geometry.dockTop + DOCK.height - 14
     const noticeY = geometry.dockTop + 88
     return (
         <g
@@ -234,7 +230,7 @@ export function MotorDock({
             aria-label="TT motors"
         >
             {!unavailable && anchorsValid && (
-                <g className="wire-layer" aria-label="Illustrative connections">
+                <g className="wire-layer" aria-label="Motor connections">
                     {wires.map(wire => (
                         <path key={wire.key} d={wire.d} className="illustrative-wire" stroke={wire.color}>
                             <title>{wire.title}</title>
@@ -265,15 +261,6 @@ export function MotorDock({
                     ))}
                 </>
             )}
-            <text
-                x={geometry.width / 2}
-                y={disclaimerY}
-                textAnchor="middle"
-                className="illustrative-disclaimer"
-                role="note"
-            >
-                {ILLUSTRATIVE_DISCLAIMER}
-            </text>
         </g>
     )
 }

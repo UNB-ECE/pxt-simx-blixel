@@ -286,6 +286,7 @@ async function main() {
                 desc: svg?.querySelector("desc")?.textContent || "",
                 motors: document.querySelectorAll(".tt-motor-assembly").length,
                 wires: document.querySelectorAll("path.illustrative-wire").length,
+                wheels: document.querySelectorAll(".tt-motor-wheel").length,
                 disclaimer: document.querySelector(".illustrative-disclaimer")?.textContent || null,
                 disclaimerRect: rect(document.querySelector(".illustrative-disclaimer")),
                 motorDock: rect(document.querySelector(".motor-dock")),
@@ -466,8 +467,9 @@ async function main() {
         assert.equal(usedPortrait.viewBox, "0 0 613.445 1364")
         assert.equal(usedPortrait.motors, 2)
         assert.equal(usedPortrait.wires, 4)
-        assert.equal(usedPortrait.disclaimer, "Illustrative connections — not a wiring diagram")
-        assert.match(usedPortrait.desc, /Illustrative connections — not a wiring diagram/)
+        assert.equal(usedPortrait.wheels, 2)
+        assert.equal(usedPortrait.disclaimer, null)
+        assert.doesNotMatch(usedPortrait.desc, /Illustrative connections/)
         assert.deepEqual(usedPortrait.labels.map(l => l.text), ["Motor 1 / Left", "Motor 2 / Right"])
         assert.deepEqual(usedPortrait.labels.map(l => l.transform), [null, null], "labels must stay upright")
         assert.deepEqual(usedPortrait.statusTexts, ["stopped", "stopped"])
@@ -476,8 +478,6 @@ async function main() {
         assert.ok(usedPortrait.board.bottom <= usedPortrait.leftMotor.y + 1, "motors must sit below board")
         assert.ok(usedPortrait.board.bottom <= usedPortrait.rightMotor.y + 1)
         assert.ok(usedPortrait.leftMotor.right <= usedPortrait.rightMotor.x, "motors must sit side by side")
-        assert.ok(usedPortrait.disclaimerRect.y >= usedPortrait.leftMotor.bottom - 1)
-        assert.ok(usedPortrait.disclaimerRect.bottom <= 924)
         const usedAspect = (await hostMessages()).filter(m => m.type === "aspectratio").at(-1).value
         assert.ok(Math.abs(usedAspect - 613.445 / 1364) < 0.01)
         await page.screenshot({ path: path.join(EVIDENCE, "feature937-portrait-motors-idle.png") })
@@ -548,7 +548,7 @@ async function main() {
         assert.ok(anchorCheck.distinctColors >= 2)
         assert.ok(anchorCheck.maxStart <= 2, `board anchor discrepancy ${anchorCheck.maxStart} CSS px`)
         assert.ok(anchorCheck.maxEnd <= 2, `motor anchor discrepancy ${anchorCheck.maxEnd} CSS px`)
-        checks.push("motor dock layout, labels, wires (4 distinct, endpoints <=2 CSS px, channel pairing), visible+accessible disclaimer PASS")
+        checks.push("motor dock layout, labels, wires (4 distinct, endpoints <=2 CSS px, channel pairing) and wheels PASS")
 
         // Untrusted sibling window source is rejected (parent-source check).
         await page.evaluate(() => new Promise(resolve => {
@@ -650,7 +650,6 @@ async function main() {
         assert.equal(landscape.motors, 2)
         assert.ok(landscape.board.bottom <= landscape.leftMotor.y + 1)
         assert.ok(landscape.leftMotor.right <= landscape.rightMotor.x)
-        assert.ok(landscape.disclaimerRect.bottom <= 924)
         const postToggle = await getRotorDegrees()
         assert.ok(postToggle.left >= preToggle.left, "orientation toggle reset left angle")
         assert.ok(postToggle.right <= preToggle.right, "orientation toggle reset right angle")
@@ -763,7 +762,7 @@ async function main() {
         assert.equal(afterStaleContext.layout, "portrait")
         checks.push("stale old-generation context rejected before clearing pending command/fence state PASS")
 
-        // Unused/unknown usage hides both motors, wires, disclaimer and reserved deck space.
+        // Unused/unknown usage hides both motors, wires and reserved deck space.
         await sendContext({ usage: "unused", layout: "portrait", runState: "live", programGeneration: 3, contextSeq: 1 })
         const unused = await sceneState()
         assert.equal(unused.usage, "unused")
@@ -782,7 +781,7 @@ async function main() {
         assert.equal(unknownLandscape.motors, 0)
         assert.equal(unknownLandscape.wires, 0)
         await page.screenshot({ path: path.join(EVIDENCE, "feature937-landscape-hidden.png") })
-        checks.push("unused/unknown usage hides motors, wires, disclaimer and deck space in both layouts PASS")
+        checks.push("unused/unknown usage hides motors, wires and deck space in both layouts PASS")
 
         // Responsive viewport and zoom checks in both layouts with motors shown.
         await sendContext({ usage: "used", layout: "portrait", runState: "live", programGeneration: 5, contextSeq: 1 })
@@ -815,7 +814,6 @@ async function main() {
                     ]
                     const board = rect(document.querySelector(".board-art-group"))
                     const motors = [...document.querySelectorAll(".tt-motor-assembly")].map(el => rect(el))
-                    const disclaimer = document.querySelector(".illustrative-disclaimer")?.getBoundingClientRect()
                     const labels = [...document.querySelectorAll(".motor-label, .motor-state")].map(el => ({
                         text: el.textContent,
                         rect: el.getBoundingClientRect(),
@@ -847,9 +845,6 @@ async function main() {
                         if (intersects(motor, board)) overlaps.push("motor-board")
                     }
                     const names = controls.map(c => (document.querySelector(`[aria-label="${c.name}"]`)?.getAttribute("aria-label") || "").trim())
-                    const disclaimerVisible = Boolean(disclaimer && disclaimer.width > 0 && disclaimer.height > 0
-                        && getComputedStyle(document.querySelector(".illustrative-disclaimer")).visibility !== "hidden"
-                        && insideViewport(disclaimer))
                     const labelTexts = labels.map(l => l.text.trim()).filter(Boolean)
                     const engine = navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0]
                     return {
@@ -857,7 +852,6 @@ async function main() {
                         clipped,
                         overlaps,
                         names,
-                        disclaimerVisible,
                         labelTexts,
                         zoom: getComputedStyle(document.documentElement).zoom,
                         controlsInsideScene: controls.every(c => insideScene(c.rect)),
@@ -869,7 +863,6 @@ async function main() {
                 if (audit.overlaps.length) responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} overlaps ${audit.overlaps.join(",")}`)
                 if (!audit.controlsInsideScene) responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} control outside scene`)
                 if (!audit.motorBelowBoard) responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} motor not below board`)
-                if (!audit.disclaimerVisible) responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} disclaimer clipped`)
                 if (audit.names.some(n => !n)) responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} empty accessible name`)
                 if (!audit.labelTexts.includes("forward 100%") || !audit.labelTexts.includes("backward 50%")) {
                     responsiveFailures.push(`${viewport.width}x${viewport.height} ${layout} status text missing`)
@@ -883,7 +876,7 @@ async function main() {
             }
         }
         assert.deepEqual(responsiveFailures, [], `responsive failures: ${responsiveFailures.join("; ")}`)
-        checks.push("responsive viewport matrix (320x640, 768x1024, 1024x768, 1440x900), both layouts, no clipping/overlap, visible disclaimer PASS")
+        checks.push("responsive viewport matrix (320x640, 768x1024, 1024x768, 1440x900), both layouts, no clipping/overlap PASS")
 
         // Keyboard operation and focus indicator checks at reference viewport.
         await page.setViewport({ width: 1440, height: 900, deviceScaleFactor: 1 })
@@ -947,20 +940,14 @@ async function main() {
                 overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
                 controlsInside: controls.every(inside),
                 overlapBoard: controls.some(c => intersects(c, board)),
-                disclaimerVisible: (() => {
-                    const el = document.querySelector(".illustrative-disclaimer")
-                    const r = el?.getBoundingClientRect()
-                    return Boolean(r && r.width > 0 && inside(r))
-                })(),
             }
         })
         await page.evaluate(() => { document.documentElement.style.zoom = "" })
         assert.equal(zoomAudit.overflow, false, "overflow at 200% zoom")
         assert.equal(zoomAudit.controlsInside, true, "controls clipped at 200% zoom")
         assert.equal(zoomAudit.overlapBoard, false, "controls overlap board at 200% zoom")
-        assert.equal(zoomAudit.disclaimerVisible, true, "disclaimer clipped at 200% zoom")
         measurements.zoom200 = zoomAudit
-        checks.push("200% zoom layout keeps controls, board and disclaimer unclipped PASS")
+        checks.push("200% zoom layout keeps controls and board unclipped PASS")
 
         // 20 layout transitions responsiveness samples (same generation, p95 <= 250 ms).
         const samples = []
@@ -1066,7 +1053,7 @@ async function main() {
         assert.equal(illustrationFixture.motors, 0)
         assert.equal(illustrationFixture.wires, 0)
         assert.match(illustrationFixture.notice, /Motor illustration unavailable/)
-        assert.equal(illustrationFixture.disclaimer, "Illustrative connections — not a wiring diagram")
+        assert.equal(illustrationFixture.disclaimer, null)
         assert.equal(illustrationFixture.controls, 2)
         assert.equal(illustrationFixture.boardButtons, 2)
         const anchorsFixture = await loadFixture("?fixture=anchors")

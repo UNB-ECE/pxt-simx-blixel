@@ -695,12 +695,6 @@
     font-weight: 600;
 }
 
-.illustrative-disclaimer {
-    fill: #334155;
-    font-size: 17px;
-    font-weight: 700;
-}
-
 .illustration-unavailable,
 .artwork-unavailable {
     fill: #991b1b;
@@ -708,18 +702,16 @@
     font-weight: 700;
 }
 
-/* Keep motor labels/status/disclaimer legible in narrow portrait and
-   landscape panels as well as large reference viewports. */
+/* Keep motor labels/status legible in narrow portrait and landscape panels
+   as well as large reference viewports. */
 @media (max-aspect-ratio: 1/1) and (max-width: 480px) {
     .motor-label { font-size: 24px; }
     .motor-state { font-size: 20px; }
-    .illustrative-disclaimer { font-size: 22px; }
     .illustration-unavailable, .artwork-unavailable { font-size: 20px; }
 }
 
 @media (min-aspect-ratio: 1/1) {
     .motor-label { font-size: 28px; }
     .motor-state { font-size: 22px; }
-    .illustrative-disclaimer { font-size: 26px; }
     .illustration-unavailable, .artwork-unavailable { font-size: 22px; }
 }
