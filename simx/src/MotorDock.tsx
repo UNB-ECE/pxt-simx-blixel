@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { TTMotorArt } from "./TTMotorArt"
 import { advanceWheelAngle, isMotorDriven } from "./motorModel.js"
 import {
     DOCK,
@@ -134,11 +135,6 @@ function MotorAssembly({
 }) {
     const label = CHANNEL_LABELS[side]
     const driven = isMotorDriven(motor, state.motors.enabled, state.status)
-    // Gearbox ends at center.x + 48; the wheel sits beyond a visible 18-unit
-    // shaft so the rotor/wheel assembly is recognizable on screen.
-    const wheelX = center.x + 96
-    const wheelY = center.y
-    const wheelDeg = (angle * 180) / Math.PI
     const status = statusText(state, side)
     return (
         <g
@@ -151,63 +147,20 @@ function MotorAssembly({
             <text x={center.x} y={center.y - 48} textAnchor="middle" className="motor-label">
                 {label}
             </text>
-            {/* Motor body and gearbox (fixed). */}
-            <rect
-                x={center.x - 70}
-                y={center.y - 26}
-                width={78}
-                height={56}
-                rx={10}
-                className="tt-motor-body"
-            />
-            <rect
-                x={center.x + 8}
-                y={center.y - 30}
-                width={40}
-                height={64}
-                rx={8}
-                className="tt-motor-gearbox"
-            />
-            <circle cx={center.x - 38} cy={center.y} r={15} className="tt-motor-can" />
-            <line
-                x1={center.x + 48}
-                y1={center.y}
-                x2={wheelX}
-                y2={wheelY}
-                className="tt-motor-shaft"
-            />
-            {/* Two wire anchors on top of the motor body. */}
+            <g transform={`translate(${center.x} ${center.y})`}>
+                <TTMotorArt mirrored={side === "right"} angle={angle} />
+            </g>
+            {/* Wire anchors at the motor terminals. */}
             {MOTOR_ANCHORS_LOCAL.map((anchor, index) => (
                 <circle
                     key={index}
-                    cx={center.x + anchor.x}
+                    cx={center.x + anchor.x * (side === "right" ? -1 : 1)}
                     cy={center.y + anchor.y}
                     r={5}
                     className="tt-motor-anchor"
                     data-anchor={`${side}-${index}`}
                 />
             ))}
-            {/* Wheel and shaft share one pivot; only the rotor rotates. */}
-            <g
-                className="tt-motor-rotor"
-                transform={`rotate(${wheelDeg.toFixed(2)} ${wheelX} ${wheelY})`}
-                data-pivot={`${wheelX.toFixed(2)},${wheelY.toFixed(2)}`}
-            >
-                <circle cx={wheelX} cy={wheelY} r={30} className="tt-motor-tire" />
-                <circle cx={wheelX} cy={wheelY} r={20} className="tt-motor-rim" />
-                {[0, 60, 120].map(deg => (
-                    <line
-                        key={deg}
-                        x1={wheelX - 17}
-                        y1={wheelY}
-                        x2={wheelX + 17}
-                        y2={wheelY}
-                        transform={`rotate(${deg} ${wheelX} ${wheelY})`}
-                        className="tt-motor-spoke"
-                    />
-                ))}
-                <circle cx={wheelX} cy={wheelY} r={6} className="tt-motor-hub" />
-            </g>
             <text x={center.x} y={center.y + 58} textAnchor="middle" className="motor-state">
                 {status}
             </text>
@@ -258,7 +211,7 @@ export function MotorDock({
             const boardAnchors = MOTOR_BOARD_ANCHORS[side].map(p => boardPointToScene(p, layout))
             MOTOR_ANCHORS_LOCAL.forEach((anchor, index) => {
                 const from = boardAnchors[index]
-                const to = { x: centers[side].x + anchor.x, y: centers[side].y + anchor.y }
+                const to = { x: centers[side].x + anchor.x * (side === "right" ? -1 : 1), y: centers[side].y + anchor.y }
                 wires.push({
                     key: `wire-${side}-${index}`,
                     d: wirePath(from, to, layout, geometry, index),

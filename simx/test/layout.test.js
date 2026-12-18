@@ -110,7 +110,7 @@ test("declared anchors validate in both layouts and endpoints match board mappin
                 assert.ok(scene.x >= 0 && scene.x <= g.width)
                 assert.ok(scene.y >= 0 && scene.y <= g.dockTop)
                 const motorAnchor = {
-                    x: centers[side].x + MOTOR_ANCHORS_LOCAL[index].x,
+                    x: centers[side].x + MOTOR_ANCHORS_LOCAL[index].x * (side === "right" ? -1 : 1),
                     y: centers[side].y + MOTOR_ANCHORS_LOCAL[index].y,
                 }
                 assert.ok(motorAnchor.x >= 0 && motorAnchor.x <= g.width)
