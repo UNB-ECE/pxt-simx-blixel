@@ -27,11 +27,15 @@ export function TTMotorArt({ mirrored, angle }: { mirrored: boolean; angle: numb
                 <circle cx="160" cy="160" r="48" fill="#efbf2e"/><circle cx="160" cy="160" r="39" fill="#f9d65b"/>
             </g>
             <g transform="translate(160 160)">
-                <circle r="24" fill="#b9bcb7" stroke="#8a8e89" strokeWidth="2"/>
                 <g className="tt-motor-rotor" transform={`rotate(${(angle * 180 / Math.PI * (mirrored ? -1 : 1)).toFixed(2)} 0 0)`} data-pivot="0,0">
-                    <path d="M-15 -19H15L21 -13V13L15 19H-15L-21 13V-13Z" fill="#f8f8ef" stroke="#9a9d96" strokeWidth="2"/>
-                    <path d="M-12 -13H12V13H-12Z" fill="#e2e4dc"/>
-                    <path d="M0 -14V-6" stroke="#777d78" strokeWidth="3" strokeLinecap="round"/>
+                    <g className="tt-motor-wheel">
+                        <circle className="tt-motor-wheel-tire" r="72" fill="#14171d" stroke="#3a4150" strokeWidth="4"/>
+                        <circle className="tt-motor-wheel-rim" r="48" fill="#d7dde6" stroke="#475569" strokeWidth="3"/>
+                        <g stroke="#475569" strokeWidth="7" strokeLinecap="round">
+                            <path d="M-40 0H40M-20 -34.64L20 34.64M-20 34.64L20 -34.64"/>
+                        </g>
+                        <circle className="tt-motor-wheel-hub" r="14" fill="#334155"/>
+                    </g>
                 </g>
             </g>
             <g stroke="#d19b16" strokeWidth="3" strokeLinecap="round"><path d="M207 117h24M211 128h20M207 203h24M211 192h20M274 120h48M274 200h48"/></g>

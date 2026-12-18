@@ -339,7 +339,7 @@ export function BoardScene({
     const abLabelSize = portrait ? 24 : 22
     const shakeLabelSize = portrait ? 17 : 14
     const desc = showMotors
-        ? "UNB Dev Board scene with two illustrative 2D SVG TT motors below the board. Illustrative connections — not a wiring diagram. Not simulated: ESP32, micro:bit module, OLED, mikroBUS A/B, CAN, and servos."
+        ? "UNB Dev Board scene with two illustrative 2D SVG TT motors below the board. Not simulated: ESP32, micro:bit module, OLED, mikroBUS A/B, CAN, and servos."
         : "UNB Dev Board scene with the five BLiXel LEDs and controls. Not simulated: ESP32, micro:bit module, OLED, mikroBUS A/B, CAN, and servos."
 
     return (
